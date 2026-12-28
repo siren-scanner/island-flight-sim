@@ -7,7 +7,8 @@
   // ---------- options ----------
   const OPTS = [
     ['craft', 'Aircraft', Object.fromEntries(Object.entries(Craft).map(([k, c]) => [k, c.name]))],
-    ['mode', 'Flight', { free: 'Free flight', rings: 'Ring course', land: 'Landing', circuit: 'Takeoff and landing' }],
+    ['mode', 'Flight', { free: 'Free flight', rings: 'Ring course', land: 'Landing', circuit: 'Takeoff and landing', dog: 'Dogfight' }],
+    ['level', 'Enemy pilot', Object.fromEntries(Object.entries(Dogfight.LEVELS).map(([k, l]) => [k, l.name]))],
     ['field', 'Airfield', Object.fromEntries(fields.map(f => [f.id, f.name]))],
     ['start', 'Start', { ground: 'On the runway', air: 'In the air' }],
     ['look', 'Time of day', { day: 'Day', golden: 'Golden hour', night: 'Night' }],
@@ -15,13 +16,15 @@
     ['hands', 'Handling', { assist: 'Assisted', direct: 'Direct' }],
     ['pull', 'To climb', { down: 'Pull stick down', up: 'Push stick up' }]
   ];
-  const cfg = { craft: 'trainer', mode: 'free', field: 'maren', start: 'ground', look: 'golden', wind: 'calm', hands: 'assist', pull: 'down' };
+  const cfg = { craft: 'trainer', mode: 'free', level: 'easy', field: 'maren', start: 'ground', look: 'golden', wind: 'calm', hands: 'assist', pull: 'down' };
   const saved = store.get('cfg', {}); for (const [k, , v] of OPTS) if (saved[k] in v) cfg[k] = saved[k];
   $('opts').innerHTML = OPTS.map(([k, name, v]) => `<fieldset id="o-${k}"><legend>${name}</legend><div class="seg">${Object.entries(v).map(([id, t]) => `<label><input type="radio" name="${k}" id="${k}-${id}" value="${id}" ${cfg[k] === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`).join('');
   $('o-craft').insertAdjacentHTML('beforeend', '<p id="about"></p>');
-  const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => cfg.craft === 'trainer' ? k : k + '.' + cfg.craft; // scores are kept per aircraft
+  const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => (cfg.craft === 'trainer' ? k : k + '.' + cfg.craft) + Scores.suffix(); // scores are kept per aircraft
   const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Rudder and nosewheel</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>T G</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
   const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
+
+  const DOGKEYS = '<dl><dt>↓ ↑ ← →</dt><dd>Steer</dd><dt>Space</dt><dd>Fire</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>B</dt><dd>Airbrake</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>', DOGTOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Hold Fire, set the throttle</dd><dt>Brake</dt><dd>Airbrake, to turn tighter</dd></dl>';
 
   // ---------- layout ----------
   let touch = matchMedia('(pointer:coarse)').matches;
@@ -61,20 +64,22 @@
     const at = ([a, c]) => [f.x + f.dx * a + f.rx * c, f.z + f.dz * a + f.rz * c];
     return g.map((q, i) => { const [x, z] = at(q), p = at(g[Math.max(i - 1, 0)]), n = at(g[Math.min(i + 1, 5)]), end = i === 0 || i === 5; return { x, z, y: Math.max(f.elev + q[2], height(x, z) + 60), ry: end ? Math.atan2(f.dx, f.dz) : Math.atan2(n[0] - p[0], n[1] - p[1]) }; });
   }
+  let duel = null;
   let course = [], hits = 0, swerve = 0, leftTar = false;
   const landingScore = (l, f) => { const vs = Math.abs(lastTouch.vs), past = l.along + f.len / 2; return clamp(100 - Math.max(0, vs - .7) * 16 - Math.max(0, Math.abs(l.across) - .8) * 3 - Math.min(Math.abs(past - 190) / 9, 30) - (bounces - 1) * 6, 0, 100); };
 
   function begin(demo) {
     const f = field(); t = clock = ringAt = bounces = endT = coach = 0; flown = false; lastTouch = null; look.yaw = look.pitch = 0;
     acc = 0; camQ = null; flyby = null;
-    const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id);
+    const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id); duel = null; Scene3.setFoe(null); $('bFire').hidden = demo || cfg.mode !== 'dog'; $('bFlap').hidden = !$('bFire').hidden;
     if (demo) { s = make(2500, 330, 2600, -20, Math.min(k.cruise, 105), k.level / 100); wind = [0, 0, 0]; Scene3.setRings([]); return; }
     // A breeze blows partly across the runway
     const a = (f.hdg + 55) * Math.PI / 180; wind = cfg.wind === 'breeze' ? [-Math.sin(a) * 5.5, 0, Math.cos(a) * 5.5] : [0, 0, 0];
     course = cfg.mode === 'rings' ? COURSE : cfg.mode === 'circuit' ? circuit(f) : []; hits = swerve = 0; leftTar = false;
     Scene3.setRings(course, k.gate);
     const back = f.id === 'stonehook' && cfg.mode !== 'land' ? -1 : 1; // depart away from the mountain
-    if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
+    if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.air); s.gear = s.gearDown = k.vGear ? 0 : 1; s.keepUp = true; gearWas = s.gearDown; flown = true; Scene3.setFoe(id); }
+    else if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
     else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); flown = true; }
     else if (cfg.start === 'air') { s = make(f.x, Math.max(f.elev, 0) + 330, f.z, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
     else { const d = back * (f.len / 2 - 40); s = make(f.x - f.dx * d, f.elev + k.h + .02, f.z - f.dz * d, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); }
@@ -90,11 +95,51 @@
   }
   const fly = () => { setState('fly'); };
   const again = () => { begin(); fly(); }, toMenu = () => { begin(true); setState('menu'); };
-  const pause = () => { if (state === 'fly') card('Paused', touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
+  const pause = () => { if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
 
   $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
-  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings'; $('o-start').hidden = cfg.mode !== 'free'; $('about').textContent = K().about; };
+  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free'; $('about').textContent = K().about; };
   $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); again(); });
+
+  // ---------- pilots and scores ----------
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  // A card over the menu. Names come from other people, so everything here is set as text, never as markup.
+  function sheet(title, body, buttons) {
+    $('cTitle').textContent = title; $('cBody').replaceChildren(...body); $('cBtns').replaceChildren(...buttons.map(([label, fn], i) => el('button', { textContent: label, className: i ? '' : 'go', type: 'button', onclick: fn }))); $('shade').hidden = false; $('card').scrollTop = 0;
+  }
+  const close = () => { $('shade').hidden = true; who(); };
+  const who = () => { $('bWho').textContent = Scores.me ? 'Pilot: ' + Scores.me : 'Add your name'; };
+  function openPilot(then = close) {
+    const box = el('input', { type: 'text', id: 'pName', maxLength: 16, placeholder: 'Nickname', autocomplete: 'off', enterKeyHint: 'done' }), note = el('p', { textContent: Scores.me ? 'Sharing this device? Give each person their own pilot.' : 'Pick a nickname for the scoreboard. No account or password.' });
+    box.setAttribute('aria-label', 'Nickname');
+    const add = () => { if (Scores.add(box.value)) { who(); then(); } else { note.textContent = 'Type a nickname first.'; box.focus(); } }; box.onkeydown = e => { if (e.key === 'Enter') add(); };
+    const list = Scores.pilots.map(([id, n]) => el('button', { type: 'button', textContent: n, className: 'plain' + (id === Scores.id ? ' on' : ''), onclick() { Scores.use(id); close(); } }));
+    sheet(Scores.me ? 'Who is flying?' : 'Your pilot name', [note, ...list.length ? [el('div', { className: 'row', style: 'flex-wrap:wrap' }, ...list)] : [], box],
+      [[Scores.me ? 'Add this pilot' : 'Save', add], ...Scores.me ? [['Rename ' + Scores.me, () => { if (Scores.rename(box.value)) close(); else { note.textContent = 'Type the new nickname first.'; box.focus(); } }]] : [], ['Close', close]]);
+  }
+  async function send(all) {
+    const url = Scores.link(all), text = all ? 'Our Island flight sim scores. Open this to add them to your scoreboard:' : `${Scores.me}'s Island flight sim scores. Can you beat them?`;
+    if (touch && navigator.share) try { return await navigator.share({ title: 'Island flight sim', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
+    const area = el('textarea', { value: text + ' ' + url, readOnly: true }); area.setAttribute('aria-label', 'Link to copy'); let ok = false; try { await navigator.clipboard.writeText(area.value); ok = true; } catch { }
+    sheet(ok ? 'Link copied' : 'Copy this link', [el('p', { textContent: 'Paste it into a message. When they open it, these scores join their scoreboard.' }), area], [['Back to scores', () => openScores()], ['Close', close]]); if (!ok) area.select();
+  }
+  let evShown = 'rings', craftShown = '';
+  function openScores(ev, news) {
+    if (ev) { evShown = Scores.EVENTS[ev] ? ev : 'rings'; craftShown = cfg.craft; } craftShown ||= cfg.craft;
+    const pick = (label, list, val, fn) => { const e = el('select', { onchange() { fn(e.value); fill(); } }, ...list.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === val }))); e.setAttribute('aria-label', label); return e; };
+    const board = el('ol', { id: 'board' }), empty = el('p', {}), fill = () => {
+      const rows = Scores.table(evShown, craftShown); empty.textContent = rows.length ? '' : 'No scores here yet. Fly this one to set the first.'; empty.hidden = !!rows.length;
+      board.replaceChildren(...rows.map((r, i) => { const x = r.mine ? el('i') : el('button', { type: 'button', textContent: '×', onclick() { Scores.remove(r.id); fill(); } }); if (!r.mine) x.setAttribute('aria-label', 'Remove ' + r.n); return el('li', { className: r.me ? 'me' : '' }, String(i + 1), el('span', { textContent: r.n }, ...r.tag ? [el('small', { textContent: r.tag })] : []), el('b', { textContent: Scores.EVENTS[evShown][1] === 'time' ? time(r.v) : r.v }), x); }));
+    }; fill();
+    sheet('Scores', [...news ? [el('p', { textContent: news })] : [], el('div', { className: 'row' }, pick('Event', Object.entries(Scores.EVENTS).map(([k, v]) => [k, v[0]]), evShown, v => evShown = v), pick('Aircraft', Object.entries(Craft).map(([k, c]) => [k, c.name]), craftShown, v => craftShown = v)), empty, board],
+      [Scores.me ? ['Send my scores', () => send(false)] : ['Add your name', () => openPilot(() => openScores())], ...Scores.me ? [["Send everyone's scores", () => send(true)]] : [], ['Close', close]]);
+  }
+  $('bWho').onclick = () => openPilot(); $('bScores').onclick = () => openScores(cfg.mode);
+  function arrived() { // opened from a friend's link
+    const names = Scores.take(location.hash); if (!names) return; history.replaceState(null, '', location.pathname + location.search); const at = Scores.first(names);
+    if (state === 'fly') pause(); if (state === 'card') toMenu(); if (at) [evShown, craftShown] = at; openScores('', names.length ? `Added scores from ${names.join(', ')}.` : 'There were no new pilots in that link.');
+  }
+  addEventListener('hashchange', arrived); who();
 
   // ---------- input ----------
   const held = new Set(), stick = { x: 0, y: 0 }, inp = { x: 0, y: 0, r: 0, steer: 0, brake: 0 }; let brakeBtn = false;
@@ -134,6 +179,7 @@
   let lx = 0, ly = 0, zoom = 1;
   drag($('gl'), e => { lx = e.clientX; ly = e.clientY; look.hold = 1; }, e => { look.yaw -= (e.clientX - lx) * .006; look.pitch = clamp(look.pitch + (e.clientY - ly) * .005, -1.2, 1.3); lx = e.clientX; ly = e.clientY; }, () => { look.hold = 0; });
   $('gl').addEventListener('wheel', e => { zoom = clamp(zoom * Math.exp(e.deltaY * .001), .6, 3); }, { passive: true });
+  let fireBtn = false; drag($('bFire'), () => { fireBtn = true; $('bFire').classList.add('on'); }, () => { }, () => { fireBtn = false; $('bFire').classList.remove('on'); });
   drag($('bBrake'), () => { brakeBtn = true; $('bBrake').classList.add('on'); }, () => { }, () => { brakeBtn = false; $('bBrake').classList.remove('on'); });
   $('bFlap').onclick = () => flap(0); $('bPause').onclick = pause;
   $('bCam').onclick = () => nextCam();
@@ -155,9 +201,9 @@
 
   function readInput(dt) {
     const k = (a, b) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0), sgn = cfg.pull === 'down' ? 1 : -1;
-    let x = k('ArrowRight', 'ArrowLeft'), y = k('ArrowDown', 'ArrowUp') * sgn, r = k('KeyD', 'KeyA'), br = held.has('Space') || brakeBtn;
+    let x = k('ArrowRight', 'ArrowLeft'), y = k('ArrowDown', 'ArrowUp') * sgn, r = k('KeyD', 'KeyA'), br = held.has(duel ? 'KeyB' : 'Space') || brakeBtn; inp.fire = !!duel && (held.has('Space') || fireBtn);
     let pad; try { pad = [...navigator.getGamepads()].find(Boolean); } catch { }
-    if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
+    if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[duel ? 1 : 0]?.pressed; inp.fire ||= !!duel && !!pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
     const soft = v => Math.sign(v) * Math.abs(v) ** 1.5; // finer control near the centre
     const analog = stick.x || stick.y;
     x = clamp(x + soft(stick.x), -1, 1); y = clamp(y + soft(stick.y) * sgn, -1, 1);
@@ -253,6 +299,7 @@
       if (d > 1300 * far) return `Four lights beside the runway: two white and two red is the right slope.${K().lift[2] && s.flap < 3 ? ' Lower full flaps now.' : ''}`;
       if (s.agl < 14 && d < 400) return `Throttle to zero, then gently ${climbDo()} to settle.`; return '';
     }
+    if (duel) return duel.him <= 0 ? '' : t < 9 ? 'Chase the red marker. Aim the cross at the yellow ring and hold ' + (touch ? 'Fire.' : 'Space.') : duel.range > 2500 ? 'Turn back towards the red marker.' : '';
     if (cfg.mode === 'rings') return ringAt === 0 && t < 9 ? 'Fly through the red ring. The clock starts there.' : '';
     if (cfg.start === 'air') return t < 7 ? `${touch ? 'Right thumb steers, left thumb sets power.' : 'Arrow keys steer, W and S set power.'} Go anywhere.` : '';
     if (coach === 0 && s.agl > 45) { coach = 1; clock = t; }
@@ -261,7 +308,7 @@
     if (s.ground && !flown) return s.ias < K().vr ? `Keep straight. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
     return s.agl < 45 && !flown ? 'Hold a gentle climb.' : '';
   }
-  const WHY = { water: ['In the water', 'The sea came up faster than expected.'], ground: ['Hit the ground', 'Watch your height, and leave room to turn.'], object: ['Hit an obstacle', 'Buildings, towers and parked aircraft are solid.'], hard: ['Landing too hard', 'Aim to touch down below 500 feet per minute: raise the nose just before the wheels meet the runway.'] };
+  const WHY = { shot: ['Shot down', 'When they get behind you, turn hard towards them. Get behind them to do real damage.'], collide: ['You collided', 'Turn away sooner when you meet head on.'], water: ['In the water', 'The sea came up faster than expected.'], ground: ['Hit the ground', 'Watch your height, and leave room to turn.'], object: ['Hit an obstacle', 'Buildings, towers and parked aircraft are solid.'], hard: ['Landing too hard', 'Aim to touch down below 500 feet per minute: raise the nose just before the wheels meet the runway.'] };
 
   let gearWas = 1, machWas = 0;
   function extras() { // gear calls, vapour and the sound barrier
@@ -271,8 +318,26 @@
     machWas = s.mach;
     if (s.g > 3.6) for (const x of [-6.6, 6.6, -2.5, 2.5]) { const w = Flight.rot(s.q, [x, .5, Math.abs(x) > 3 ? 3 : 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: .3, vx: s.v[0] * .25, up: s.v[1] * .25, vz: s.v[2] * .25, size: Math.abs(x) > 3 ? .5 : 1.8, grow: 2, life: .55, a: Math.min((s.g - 3.6) * .12, .35), c: [1, 1, 1] }); }
   }
+  const boom = (p, v) => { for (let i = 0; i < 60; i++) Scene3.puff(...p, { spread: 13, vx: v[0] * .5, up: v[1] * .5 + Math.random() * 5, vz: v[2] * .5, size: 3, grow: 7, life: 1.2 + Math.random() * 2, a: .7, c: i % 3 ? [.2, .18, .17] : [1, .62, .2] }); };
+  let smoke = 0;
+  function fight(dt) {
+    const F = duel, ev = Dogfight.step(F, s, inp.fire && !s.crashed, dt, { height }), foe = F.foe;
+    if (ev.shot) Sound.burst(700, .09, .5); if (ev.foeShot) Sound.burst(420, .09, .22);
+    if (ev.hit) { Sound.burst(2600, .08, .3); Scene3.puff(...ev.hit, { spread: 5, vx: foe.v[0], up: foe.v[1], vz: foe.v[2], size: 1.4, grow: 5, life: .35, a: .9, c: [1, .8, .4] }); }
+    if (ev.hurt) { Sound.burst(240, .2, .9); say('You are being hit. Turn hard.', 1); }
+    if (ev.won) { boom(foe.p, foe.v); Sound.burst(120, 1.3, .9); Sound.chime(660); say('Got them!', 3); }
+    if (ev.lost && !s.crashed) { s.crashed = ev.lost; boom(s.p, s.v); }
+    if ((smoke -= dt) < 0) { smoke = .05; for (const [hp, q] of [[F.him, foe], [F.me, s]]) if (hp < 50 && !q.crashed) Scene3.puff(...q.p, { spread: 1, size: 1.6, grow: 3, life: 1.5, a: .2 + (50 - hp) * .009, c: hp < 25 ? [.12, .11, .11] : [.5, .5, .5] }); }
+    if (foe.crashed === 'ground' && !F.down) { F.down = true; boom(foe.p, [0, 0, 0]); Sound.burst(110, 1.4, .5); }
+    if (F.him <= 0 && !s.crashed && F.fell > 3.2) {
+      const v = Dogfight.points(F), key = own('dog.' + cfg.level), best = store.get(key, 0); if (v > best) store.set(key, v); Scores.record('dog', cfg.craft, v, cfg.level);
+      card('You won', `<p class="big">${v}</p><dl><dt>Enemy pilot</dt><dd>${Dogfight.LEVELS[cfg.level].name} (up to ${Dogfight.LEVELS[cfg.level].worth * 1000})</dd><dt>Time</dt><dd>${time(F.time)}</dd><dt>Your plane</dt><dd>${Math.round(F.me)}% intact</dd><dt>Hits</dt><dd>${F.hits} of ${F.fired} shots</dd><dt>Your best</dt><dd>${Math.max(best, v)}</dd></dl>`, done()); return true;
+    }
+  }
+  // The buttons after a scored flight
+  const done = () => [['Fly it again', again], [Scores.me ? 'Compare scores' : 'Save my score', () => { const ev = cfg.mode; toMenu(); Scores.me ? openScores(ev) : openPilot(() => openScores(ev)); }], ['Change flight', toMenu]];
   function rules(dt, before) {
-    const f = field(); extras();
+    const f = field(); extras(); if (duel && fight(dt)) return;
     if (s.agl > 6) { flown = true; if (lastTouch && s.agl > 6) { lastTouch = null; } s.touch = null; }
     if (s.touch && flown && !s.touch.seen) {
       s.touch.seen = true; bounces++; Sound.burst(1500, .35, .35); for (let i = 0; i < 14; i++) Scene3.puff(s.p[0], s.p[1] - K().h + .15, s.p[2], { spread: 1.5, size: .8, grow: 2.6, life: 1.3, a: .4, c: [.82, .8, .78] });
@@ -302,8 +367,8 @@
       if (a * b <= 0 && Math.hypot(s.p[0] - r.x, s.p[1] - r.y, s.p[2] - r.z) < 45 * K().gate) {
         Sound.chime(520 + ringAt * 22); if (!ringAt) clock = t; ringAt++;
         if (ringAt === COURSE.length) {
-          const v = t - clock, best = store.get(own('best'), null), rec = !best || v < best; if (rec) store.set(own('best'), v);
-          return card(rec ? 'New best time' : 'Course complete', `<p class="big">${time(v)}</p><p>${rec ? (best ? `Your old best was ${time(best)}.` : 'That is the time to beat.') : `Your best is ${time(best)}.`}</p>`, [['Fly it again', again], ['Change flight', toMenu]]);
+          const v = t - clock, best = store.get(own('best'), null), rec = !best || v < best; if (rec) store.set(own('best'), v); Scores.record('rings', cfg.craft, v, '');
+          return card(rec ? 'New best time' : 'Course complete', `<p class="big">${time(v)}</p><p>${rec ? (best ? `Your old best was ${time(best)}.` : 'That is the time to beat.') : `Your best is ${time(best)}.`}</p>`, done());
         }
       }
     }
@@ -313,11 +378,11 @@
         if (on !== f || !lastTouch.runway) return card('Off the runway', '<p>Down safely, but not on the tarmac. Line up earlier and keep the centreline under the nose.</p>', [['Try again', again], ['Change flight', toMenu]]);
         const past = l.along + f.len / 2, land = landingScore(l, f);
         if (cfg.mode === 'circuit') {
-          const up = leftTar ? 0 : Math.round(clamp(20 - Math.max(0, swerve - 1.5) * 2, 0, 20)), gates = hits * 5, down = Math.round(land / 2), all = up + gates + down, key = own('circuit.' + f.id), best = store.get(key, 0); if (all > best) store.set(key, all);
-          return card(all > 90 ? 'Superb circuit' : all > 70 ? 'Good circuit' : all > 45 ? 'Circuit complete' : 'Rough circuit', `<p class="big">${all}</p><dl><dt>Takeoff</dt><dd>${up} of 20, ${leftTar ? 'left the runway' : swerve.toFixed(1) + ' m off the centreline'}</dd><dt>Gates</dt><dd>${gates} of 30, ${hits} of 6 flown</dd><dt>Landing</dt><dd>${down} of 50, ${Math.round(vs * 197)} ft/min</dd><dt>Best here</dt><dd>${Math.max(best, all)} of 100</dd></dl>`, [['Fly it again', again], ['Change flight', toMenu]]);
+          const up = leftTar ? 0 : Math.round(clamp(20 - Math.max(0, swerve - 1.5) * 2, 0, 20)), gates = hits * 5, down = Math.round(land / 2), all = up + gates + down, key = own('circuit.' + f.id), best = store.get(key, 0); if (all > best) store.set(key, all); Scores.record('circuit', cfg.craft, all, f.id);
+          return card(all > 90 ? 'Superb circuit' : all > 70 ? 'Good circuit' : all > 45 ? 'Circuit complete' : 'Rough circuit', `<p class="big">${all}</p><dl><dt>Takeoff</dt><dd>${up} of 20, ${leftTar ? 'left the runway' : swerve.toFixed(1) + ' m off the centreline'}</dd><dt>Gates</dt><dd>${gates} of 30, ${hits} of 6 flown</dd><dt>Landing</dt><dd>${down} of 50, ${Math.round(vs * 197)} ft/min</dd><dt>Best here</dt><dd>${Math.max(best, all)} of 100</dd></dl>`, done());
         }
-        const pts = Math.round(land), key = own('land.' + f.id), best = store.get(key, 0); if (pts > best) store.set(key, pts);
-        return card(pts > 90 ? 'Superb landing' : pts > 70 ? 'Good landing' : pts > 45 ? 'Safe landing' : 'Rough landing', `<p class="big">${pts}</p><dl><dt>Sink rate</dt><dd>${Math.round(vs * 197)} ft/min</dd><dt>Off the centreline</dt><dd>${Math.abs(l.across).toFixed(1)} m</dd><dt>Touchdown point</dt><dd>${Math.round(past)} m from the threshold (aim for 190)</dd>${bounces > 1 ? `<dt>Bounces</dt><dd>${bounces - 1}</dd>` : ''}<dt>Best here</dt><dd>${Math.max(best, pts)} of 100</dd></dl>`, [['Fly it again', again], ['Change flight', toMenu]]);
+        const pts = Math.round(land), key = own('land.' + f.id), best = store.get(key, 0); if (pts > best) store.set(key, pts); Scores.record('land', cfg.craft, pts, f.id);
+        return card(pts > 90 ? 'Superb landing' : pts > 70 ? 'Good landing' : pts > 45 ? 'Safe landing' : 'Rough landing', `<p class="big">${pts}</p><dl><dt>Sink rate</dt><dd>${Math.round(vs * 197)} ft/min</dd><dt>Off the centreline</dt><dd>${Math.abs(l.across).toFixed(1)} m</dd><dt>Touchdown point</dt><dd>${Math.round(past)} m from the threshold (aim for 190)</dd>${bounces > 1 ? `<dt>Bounces</dt><dd>${bounces - 1}</dd>` : ''}<dt>Best here</dt><dd>${Math.max(best, pts)} of 100</dd></dl>`, done());
       }
       if (on) say(`Welcome to ${on.name}.`, 6); lastTouch = null; flown = false; coach = 2;
     }
@@ -330,15 +395,22 @@
     const info = $('info'); info.hidden = !course.length;
     if (cfg.mode === 'circuit') { info.firstChild.textContent = !flown ? 'Takeoff' : ringAt < 6 ? `Gate ${ringAt + 1}` : 'Landing'; info.lastChild.textContent = !flown ? field().name : `${hits} of 6 flown`; }
     if (cfg.mode === 'rings') { info.firstChild.textContent = time(ringAt ? t - clock : 0); info.lastChild.textContent = `Ring ${Math.min(ringAt + 1, COURSE.length)} of ${COURSE.length}`; }
-    const f = field(), th = course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null;
+    const foe = duel && duel.him > 0 ? { x: duel.foe.p[0], y: duel.foe.p[1], z: duel.foe.p[2] } : null, f = field(), th = foe || (course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null);
     const mk = $('marker'); mk.hidden = !th || !!s.crashed;
     if (th && !mk.hidden) {
       const v = new THREE.Vector3(th.x, th.y, th.z), d = v.distanceTo(cam.position), w = $('view').clientWidth, h = $('view').clientHeight; v.applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
       let x = v.x * (behind ? -1 : 1), y = v.y * (behind ? -1 : 1); const off = behind || Math.abs(x) > .88 || Math.abs(y) > .8; let rot = 0;
       if (off) { const k = Math.max(Math.abs(x) / (touch ? w < h * 1.05 ? .3 : .62 : .82), Math.abs(y) / .5, 1e-4); rot = Math.atan2(x * w, y * h) - Math.PI / 4; x /= k; y /= k; }
-      mk.classList.toggle('off', off); mk.style.transform = `translate(${(x + 1) / 2 * w}px,${(1 - y) / 2 * h}px)`; mk.firstChild.style.transform = off ? `rotate(${rot}rad)` : ''; mk.firstChild.style.display = !off && d < 500 ? 'none' : '';
-      mk.lastChild.textContent = d < 500 && !off ? '' : `${cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : f.name}  ${(d / 1000).toFixed(1)} km`;
+      mk.classList.toggle('off', off); mk.style.transform = `translate(${(x + 1) / 2 * w}px,${(1 - y) / 2 * h}px)`; mk.firstChild.style.transform = off ? `rotate(${rot}rad)` : ''; mk.firstChild.style.display = !off && d < 500 && !foe ? 'none' : '';
+      mk.lastChild.textContent = d < 500 && !off && !foe ? '' : `${foe ? 'Enemy' : cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : f.name}  ${(d / 1000).toFixed(1)} km`;
     }
+    mk.classList.toggle('foe', !!foe); $('hp').hidden = !duel;
+    if (duel) {
+      const bars = $('hp').querySelectorAll('i'); bars[0].style.transform = `scaleX(${duel.me / 100})`; bars[1].style.transform = `scaleX(${duel.him / 100})`;
+      const w = $('view').clientWidth, h = $('view').clientHeight, live = !!foe && !s.crashed && camMode !== 2, g = foe && Dogfight.lead(s, duel.foe), far = foe ? Math.max(duel.range || 600, 250) : 600;
+      const put = (el, dir, show) => { const v = V(s.p).addScaledVector(V(dir), far).applyMatrix4(cam.matrixWorldInverse), ok = show && v.z < 0; v.applyMatrix4(cam.projectionMatrix); el.hidden = !ok || Math.abs(v.x) > 1 || Math.abs(v.y) > 1; el.style.transform = `translate(${(v.x + 1) / 2 * w}px,${(1 - v.y) / 2 * h}px)`; };
+      put($('sight'), Dogfight.nose(s), live); put($('pip'), g ? g.dir : [0, 0, -1], live && duel.range < 1300); $('sight').classList.toggle('on', !!duel.guide);
+    } else $('sight').hidden = $('pip').hidden = true;
     Scene3.rings.forEach((r, i) => { r.visible = i >= ringAt && i < ringAt + 4; r.material.color.set(i === ringAt ? '#ff3a22' : '#ffffff'); });
     Hud.map(s, th, course, ringAt); Hud.gauges(s, K().dial);
   }
@@ -353,7 +425,7 @@
     const before = s.p.slice(); acc += dt; while (acc >= 1 / 240) { Flight.step(s, inp, 1 / 240, env); acc -= 1 / 240; }
     if (state === 'fly') rules(dt, before);
   }
-  function draw(dt) { camera(dt); Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
+  function draw(dt) { camera(dt); if (duel) { Scene3.poseFoe(duel.foe, dt); Scene3.tracers(duel.shots, cam.position); } Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
   function frame(now) {
     requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = clamp(raw, 0, .1); last = now;
     if (state !== 'card') { advance(dt); if (state === 'fly') overlay(); } draw(state === 'card' ? 0 : dt); Sound.tick(state === 'fly');
@@ -363,13 +435,13 @@
   function boot(old) {
     try { renderer = Scene3.init($('gl'), touch); } catch (e) { console.error(e); $('fly').textContent = '3D graphics are not available'; $('lead').textContent = 'This browser could not start WebGL. Try another browser, or turn on hardware acceleration.'; return; }
     ready = true; Hud.makeMap(); if (old?.cfg) Object.assign(cfg, old.cfg); for (const [k] of OPTS) { const e = $(k + '-' + cfg[k]); if (e) e.checked = true; } Scene3.setLook(cfg.look); showOpts(); begin(true); layout();
-    if (old?.s?.craft && old.state === 'fly') { begin(); s = old.s; ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
-    $('fly').disabled = false; $('fly').textContent = 'Fly'; last = performance.now(); requestAnimationFrame(frame);
+    if (old?.s?.craft && old.state === 'fly' && cfg.mode !== 'dog') { begin(); s = old.s; ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
+    $('fly').disabled = false; $('fly').textContent = 'Fly'; arrived(); last = performance.now(); requestAnimationFrame(frame);
     window.claude?.hot?.snapshot?.(() => ({ cfg, s, state: state === 'card' && !s.crashed && $('cTitle').textContent === 'Paused' ? 'fly' : state, ringAt, clock, t, flown, hits, swerve, leftTar }));
   }
   // Say what went wrong on screen, since most players cannot open a console
   addEventListener('error', e => { if (e.message && e.message !== 'Script error.') { $('hint').hidden = false; $('lead').textContent = $('hint').textContent = 'Something broke: ' + e.message + ' (' + String(e.filename).split('/').pop().slice(0, 30) + ':' + e.lineno + ', ' + cfg.craft + ')'; } });
   const start = d => boot(d ?? {});
-  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get s() { return s; }, get cam() { return cam; } };
+  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get s() { return s; }, get duel() { return duel; }, get cam() { return cam; } };
   setTimeout(() => window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data), 30);
 }

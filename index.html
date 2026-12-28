@@ -9,16 +9,18 @@
 <meta name="apple-mobile-web-app-title" content="Flight sim">
 <meta name="theme-color" content="#0c3442">
 <title>Island flight sim</title>
-<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, a stunt biplane, a twin-propeller airliner or an F-22 jet over an island chain: take off, tour freely, race a ring course, score a landing, or fly a full takeoff and landing circuit through gates. It has thumb-stick and throttle touch controls, keyboard and gamepad support, real stalls and flaps, dials, a map, a full screen button, and day, golden hour and night. Also: airplane game, fighter jet, plane simulator.">
+<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, a stunt biplane, a twin-propeller airliner or an F-22 jet over an island chain: take off, tour freely, race a ring course, score a landing, fly a full circuit, or dogfight a computer pilot at four difficulties. Pilots have names and share a scoreboard by link. It has thumb-stick and throttle touch controls, keyboard and gamepad support, dials, a map, full screen, and day, golden hour and night. Also: airplane game, fighter jet, plane simulator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="in-menu">
 <main id="view">
   <canvas id="gl" aria-label="View from the aircraft"></canvas>
+  <div id="sight" hidden></div><div id="pip" hidden></div>
   <div id="marker" hidden><i></i><span></span></div>
   <div id="top">
     <div id="info" hidden><b></b><span></span></div>
+    <div id="hp" hidden><span>You</span><u><i></i></u><span>Enemy</span><u><i></i></u></div>
     <p id="hint" role="status" hidden></p>
     <div id="side">
       <canvas id="map" aria-label="Map of the islands"></canvas>
@@ -29,13 +31,14 @@
 <section id="panel" aria-label="Controls">
   <div id="thr" role="slider" tabindex="0" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><u></u><i><b>0</b></i><span>Throttle</span></div>
   <canvas id="gauges" aria-label="Flight instruments"></canvas>
-  <div id="levers"><button id="bFlap">Flaps up</button><button id="bBrake">Brake</button></div>
+  <div id="levers"><button id="bFire" hidden>Fire</button><button id="bFlap">Flaps up</button><button id="bBrake">Brake</button></div>
   <div id="stick" aria-label="Control stick"><i></i></div>
 </section>
 <form id="menu">
   <h1>Island flight sim</h1>
   <p id="lead">Four aircraft, three airfields and a lot of open water.</p>
   <button id="mFull" type="button" hidden>Full screen</button>
+  <div id="who"><button id="bWho" type="button">Add your name</button><button id="bScores" type="button">Scores</button></div>
   <div id="opts"></div>
   <div id="how"></div>
   <p id="fullTip" hidden></p>
@@ -46,6 +49,8 @@
 <script src="js/terrain.js"></script>
 <script src="js/craft.js"></script>
 <script src="js/flight.js"></script>
+<script src="js/dogfight.js"></script>
+<script src="js/scores.js"></script>
 <script src="js/models.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/hud.js"></script>

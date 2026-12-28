@@ -379,6 +379,22 @@ const Scene3 = (() => {
     model = built[id] ||= Models.make(id); plane.clear(); plane.add(model.group); dress(plane);
   }
 
+  // The other aircraft in a dogfight, in darker paint, and the tracer rounds
+  const foe = new THREE.Group(), foes = {}; let foeModel; scene.add(foe); foe.visible = false;
+  function setFoe(id) {
+    foe.clear(); foe.visible = !!id; tracers([]); if (!id) return;
+    if (!foes[id]) { foes[id] = Models.make(id); const seen = new Map(); foes[id].group.traverse(m => { if (m.material?.vertexColors) { if (!seen.has(m.material)) { const c = m.material.clone(); c.color.set('#8a3a3a'); seen.set(m.material, c); } m.material = seen.get(m.material); } }); }
+    foeModel = foes[id]; foe.add(foeModel.group); dress(foe);
+  }
+  function poseFoe(f, dt) { foe.visible = !f.crashed; foe.position.set(...f.p); foe.quaternion.set(...f.q); foeModel.pose(f, dt, U.time.value + .6, false); }
+  const TN = 90, shotM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), TN), hand = new THREE.Object3D(), tint = [new THREE.Color('#ffe27a'), new THREE.Color('#ff5a3c')];
+  shotM.frustumCulled = false; shotM.count = 0; for (let i = 0; i < TN; i++) shotM.setColorAt(i, tint[0]); scene.add(shotM);
+  function tracers(list, eye) {
+    shotM.count = Math.min(list.length, TN);
+    for (let i = 0; i < shotM.count; i++) { const b = list[i], d = eye ? Math.hypot(b.p[0] - eye.x, b.p[1] - eye.y, b.p[2] - eye.z) : 0, w = Math.max(.12, d * .0011); hand.position.set(...b.p); hand.lookAt(b.p[0] + b.v[0], b.p[1] + b.v[1], b.p[2] + b.v[2]); hand.scale.set(w, w, 13); hand.updateMatrix(); shotM.setMatrixAt(i, hand.matrix); shotM.setColorAt(i, tint[b.mine ? 0 : 1]); }
+    shotM.instanceMatrix.needsUpdate = true; shotM.instanceColor.needsUpdate = true;
+  }
+
   // Aircraft parked on the aprons
   (() => {
     const src = Models.make('trainer').body;
@@ -440,5 +456,5 @@ const Scene3 = (() => {
     stepParts(dt);
   }
   function resize(h, px) { lampPx.value = px; pMat.uniforms.h.value = h * px; }
-  return { scene, plane, setCraft, init, setLook, update, resize, puff, setRings, rings, U };
+  return { scene, plane, setCraft, setFoe, poseFoe, tracers, init, setLook, update, resize, puff, setRings, rings, U };
 })();

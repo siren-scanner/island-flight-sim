@@ -46,7 +46,7 @@ const Flight = (() => {
     s.flapPos += clamp(s.flap - s.flapPos, -dt * .7, dt * .7);
     const fl = s.flapPos / 3;
     // The wheels fold away by themselves with speed and come back as you slow down
-    if (K.vGear) { s.gearDown = s.ground || V < K.vGear * (s.gear > .5 ? 1.12 : 1); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1); }
+    if (K.vGear && !s.keepUp) { s.gearDown = s.ground || V < K.vGear * (s.gear > .5 ? 1.12 : 1); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1); }
     s.air += clamp((s.ground ? 0 : inp.brake) - s.air, -dt * 2, dt * 2);
     // Control gains are set for the trainer at cruise; keep other aircraft feeling the same whatever their size and speed
     const qs = Math.max(Q, 60) * S, vec = (K.vector || 0) * s.rpm * M / I[0];
