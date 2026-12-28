@@ -127,7 +127,7 @@ h2{margin:0 0 8px;font-size:32px;line-height:1.05}
 #menu{top:auto;width:100%;height:64%;border-radius:18px 18px 0 0;padding-top:16px}
 #lead{margin:4px 0 10px}h1{font-size:32px}fieldset{margin-bottom:9px}.seg span{min-height:40px}}
 @media(max-height:480px){#menu{width:min(400px,54%);padding-top:14px}h1{font-size:30px}#card{width:min(560px,100%);padding:16px 20px}#card dl{font-size:14px}#cBtns{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:12px}#card .big{font-size:48px}}
-#about{margin:7px 2px 0;font-size:15px;line-height:1.35;color:var(--dim)}
+#about,#foeSays{margin:7px 2px 0;font-size:15px;line-height:1.35;color:var(--dim)}
 button:disabled{opacity:.55;cursor:default}
 #menu{border:0 solid var(--pet);border-left-width:var(--l);border-top-width:var(--t)}
 .touch.wide #menu{width:calc(min(430px,46%) + var(--l))}

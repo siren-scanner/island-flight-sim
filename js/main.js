@@ -20,6 +20,7 @@
   const saved = store.get('cfg', {}); for (const [k, , v] of OPTS) if (saved[k] in v) cfg[k] = saved[k];
   $('opts').innerHTML = OPTS.map(([k, name, v]) => `<fieldset id="o-${k}"><legend>${name}</legend><div class="seg">${Object.entries(v).map(([id, t]) => `<label><input type="radio" name="${k}" id="${k}-${id}" value="${id}" ${cfg[k] === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`).join('');
   $('o-craft').insertAdjacentHTML('beforeend', '<p id="about"></p>');
+  $('o-level').insertAdjacentHTML('beforeend', '<p id="foeSays"></p>');
   const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => (cfg.craft === 'trainer' ? k : k + '.' + cfg.craft) + Scores.suffix(); // scores are kept per aircraft
   const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Rudder and nosewheel</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>T G</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
   const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
@@ -98,7 +99,7 @@
   const pause = () => { if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
 
   $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
-  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free'; $('about').textContent = K().about; };
+  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free'; $('about').textContent = K().about; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
   $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); again(); });
 
   // ---------- pilots and scores ----------

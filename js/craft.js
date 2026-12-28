@@ -44,13 +44,13 @@ const Craft = (() => {
       dial: { max: 320, step: 20, lab: [80, 160, 240], white: [80, 150], green: [100, 250], amber: [250, 290], red: [290, 320] }
     },
     f22: {
-      name: 'F-22 Raptor', about: 'F-22 Raptor: enormous power, and almost impossible to stall. Above 90 throttle lights the afterburners. Hold Brake in the air for the airbrake.',
+      name: 'F-22 Raptor', about: 'F-22 Raptor: enormous power, and almost impossible to stall. Above 90 throttle lights the afterburners. Hold Brake for the airbrake, or with full stick in Direct to swing the nose right round.',
       M: 22000, S: 78, B: 13.6, C: 5.7, I: [240000, 290000, 42000], aS: .8, top: 2.3, h: 2.05, base: 6.1, side: .5, sched: 1, fbw: 1, jet: 1,
       lift: [.05, 3.3, .32], drag: [.018, .07, .092, .046, .09], wave: .018,
       push: (r, V) => r < .9 ? 200000 * Math.pow(r / .9, 1.8) : 200000 + (112000 + 90000 * Math.max(0, 1 - V / 260)) * (r - .9) / .1, taxi: 38000, spool: 1.5, vector: 2.2, stop: 5, takeoffFlap: 0,
       pitch: [.005, .22, 5, .24], roll: [.3, .05], yaw: [.12, .3, .05],
       wheels: legs(22000, 1.62, -2.15, 1.1, -5, .88), hull: [[-6.7, .05, 2.8], [6.7, .05, 2.8], [0, -.2, -9.1], [0, -.95, 0], [0, 1, 0], [-3, 2.9, 5.6], [3, 2.9, 5.6]], tail: [0, -.75, 7.6],
-      hand: { bank: 1.3, p: 3, q: .75, up: 1.2, al: .55, slow: 48 },
+      hand: { bank: 1.3, p: 3, q: .75, up: 1, al: .55, slow: 48 },
       vr: 66, vref: 68, cruise: 150, level: 35, down: 25, air: .45, fight: .8, vGear: 118, foeBank: 1.22, cam: 22, gate: 1.5, loop: 2.2, eye: [0, 1.06, -5.1], snd: 'jet', pitchHz: 1,
       dial: { max: 900, step: 50, lab: [200, 400, 600, 800], white: [110, 230], green: [130, 780], amber: [780, 850], red: [850, 900] }
     }

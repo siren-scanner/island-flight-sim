@@ -4,15 +4,16 @@ const Dogfight = (() => {
   const { clamp, rot, mul } = Fl, SHOT = 850, LIFE = 1.15, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => Math.hypot(...a), unit = a => { const l = len(a) || 1; return a.map(v => v / l); };
 
-  // turn: share of the aircraft's banked turn it uses. react: seconds before it breaks away. spread: how loosely it shoots (radians).
+  // Every manoeuvre stays inside these limits. turn, roll: share of the aircraft's turn and roll it may use. steep: steepest climb or dive (radians).
+  // react: seconds before it breaks away. spread: how loosely it shoots (radians).
   // rest: seconds between bursts. dream: how much of the time it flies along without fighting. hurts/takes: damage per hit, given and taken.
-  // surge: chance that a long stalemate ends with it turning harder rather than making a mistake.
+  // surge: chance that a long stalemate ends with it slowing to tighten its turn rather than making a mistake.
   // cone: how near the target you must point before your shots are guided to it. wide: the same for the computer. worth: share of the full 1000 points.
   const LEVELS = {
-    easy: { name: 'Easy', turn: 0.45, pace: .88, react: 2.6, spread: .03, rest: 3.4, dream: 0.4, hurts: 3, takes: 4.5, surge: 0, wide: 0.09, cone: .14, worth: .4 },
-    medium: { name: 'Medium', turn: 0.64, pace: .94, react: 1.5, spread: .02, rest: 2.2, dream: 0.25, hurts: 5, takes: 4.2, surge: 0.35, wide: 0.13, cone: .11, worth: .6 },
-    hard: { name: 'Hard', turn: 0.8, pace: 1, react: .8, spread: .013, rest: 1.4, dream: 0.1, hurts: 7, takes: 3.7, surge: 0.65, wide: 0.17, cone: .085, worth: .8 },
-    ace: { name: 'Ace', turn: 0.94, pace: 1.05, react: .35, spread: .009, rest: .8, dream: 0.04, hurts: 9, takes: 3.2, surge: 0.9, wide: 0.2, cone: .065, worth: 1 }
+    easy: { about: 'Easy: wide, lazy turns and slow rolls. Rarely climbs or dives.', name: 'Easy', turn: 0.36, roll: 0.3, steep: 0.14, pace: .88, react: 2.6, spread: .03, rest: 3.4, dream: 0.4, hurts: 3, takes: 4.5, surge: 0, wide: 0.09, cone: .14, worth: .4 },
+    medium: { about: 'Medium: moderate turns, and it will try to shake you off.', name: 'Medium', turn: 0.58, roll: 0.5, steep: 0.24, pace: .94, react: 1.5, spread: .02, rest: 2.2, dream: 0.25, hurts: 5, takes: 4.2, surge: 0.35, wide: 0.13, cone: .11, worth: .6 },
+    hard: { about: 'Hard: tight turns, quick to break away, shoots well.', name: 'Hard', turn: 0.78, roll: 0.75, steep: 0.36, pace: 1, react: .8, spread: .013, rest: 1.4, dream: 0.1, hurts: 7, takes: 3.7, surge: 0.65, wide: 0.17, cone: .085, worth: .8 },
+    ace: { about: 'Ace: flies the aircraft to its limits.', name: 'Ace', turn: 0.96, roll: 1, steep: 0.48, pace: 1.05, react: .35, spread: .009, rest: .8, dream: 0.04, hurts: 9, takes: 3.2, surge: 0.9, wide: 0.2, cone: .065, worth: 1 }
   };
   const SIZE = { trainer: 6, biplane: 5, airliner: 13, f22: 9 };
   const pace = K => Math.min(K.cruise, K.vref * 1.55); // fighting speed: slower than cruise in a jet, so turns stay tight
@@ -20,7 +21,7 @@ const Dogfight = (() => {
 
   function create(craft, level, at, hdg, rnd = Math.random) {
     const K = Hangar[craft], h = hdg * Math.PI / 180, foe = Fl.create(...at, hdg, pace(K), K.air, craft); foe.gear = K.vGear ? 0 : 1;
-    return { craft, level, rnd, foe, me: 100, him: 100, t: 0, shots: [], gun: 0, foeGun: 0, burst: 0, rest: 3, line: h, climb: 0, bank: 0, speed: pace(K), quiet: 0, push: 0, threat: 0, dodge: 0, side: 1, dream: 0, think: 0, fell: 0, fired: 0, hits: 0 };
+    return { craft, level, rnd, foe, me: 100, him: 100, t: 0, shots: [], gun: 0, foeGun: 0, burst: 0, rest: 3, line: h, climb: 0, bank: 0, speed: pace(K), quiet: 0, push: 0, clear: 0, out: 1, lift: 0, threat: 0, dodge: 0, side: 1, dream: 0, think: 0, fell: 0, fired: 0, hits: 0 };
   }
 
   // Direction to shoot from a so that the round meets b, allowing for both aircraft moving
@@ -47,19 +48,21 @@ const Dogfight = (() => {
     const aim = lead(f, s).dir; let wantLine = Math.atan2(aim[0], -aim[2]) + F.err[0], wantClimb = Math.asin(clamp(aim[1], -1, 1)) + F.err[1], cap = L.turn;
     // Nobody has had a shot for a while: somebody has to give
     if ((F.quiet += dt) > 13) { F.quiet = 0; if (F.rnd() < L.surge) { F.push = 10; F.dodge = 0; } else { F.dream = 1; F.think = 6; } }
-    if ((F.push -= dt) > 0) cap = cap * 1.75;
-    if ((F.dodge -= dt) > 0) { wantLine = F.line + F.side * 1.6; wantClimb = F.up; cap = Math.min(1, L.turn * 1.12); }
+    if ((F.dodge -= dt) > 0) { wantLine = F.line + F.side * 1.6; wantClimb = F.up; }
     else if (F.dream) { wantLine = F.line + .25 * Math.sin(F.t * .5); wantClimb = 0; }
-    if (d < P * 2 && dot(sub(s.v, f.v), to) < 0) { const across = to[0] * Math.cos(F.line) + to[2] * Math.sin(F.line); wantLine = F.line - (Math.sign(across) || 1) * .9; wantClimb = f.p[1] > s.p[1] ? .3 : -.2; } // do not ram
+    // Too close: pick one way out and stick to it, rather than twitching from side to side
+    if ((F.clear -= dt) <= 0 && d < P * 2 && dot(sub(s.v, f.v), to) < 0) { const across = to[0] * Math.cos(F.line) + to[2] * Math.sin(F.line); F.clear = 1.4; F.out = -(Math.sign(across) || 1); F.lift = f.p[1] > s.p[1] ? .3 : -.2; }
+    if (F.clear > 0) { wantLine = F.line + F.out * .9; wantClimb = F.lift; }
+    wantClimb = clamp(wantClimb, -L.steep, L.steep);
     // Stay clear of the ground and out of the thin air
     let floor = -1e9; for (const q of [0, 2, 5, 9]) floor = Math.max(floor, env.height(f.p[0] + f.v[0] * q, f.p[2] + f.v[2] * q)); floor = Math.max(floor, 0) + 130 + P;
     if (f.p[1] < floor + 260 && F.him > 0) wantClimb = Math.max(wantClimb, -.05); if (f.p[1] < floor + 120) wantClimb = Math.max(wantClimb, clamp((floor - f.p[1]) / 120 + .02, -.1, .5)); if (f.p[1] > 2600) wantClimb = Math.min(wantClimb, 0);
 
     const V = F.speed, bmax = Math.atan(Math.tan(K.foeBank || K.hand.bank) * cap), wantBank = clamp(wrap(wantLine - F.line) * 2.6, -bmax, bmax);
-    F.bank += clamp((wantBank - F.bank) * 3, -K.hand.p, K.hand.p) * dt;
+    F.bank += clamp((wantBank - F.bank) * 3, -K.hand.p * L.roll, K.hand.p * L.roll) * dt;
     F.line = wrap(F.line + 9.81 * Math.tan(F.bank) / V * dt);
     const pull = 12 * cap / V, was = F.climb; F.climb += clamp((clamp(wantClimb, -.5, .45) - F.climb) * 1.6, -pull, pull) * dt;
-    const wantV = P * L.pace * (d > R * 1.6 ? 1.15 : d < R * .35 ? .86 : 1) - F.climb * P * .25; F.speed += clamp(wantV - V, -K.cruise * .06, K.cruise * .05) * dt;
+    const wantV = P * L.pace * ((F.push -= dt) > 0 ? .74 : 1) * (d > R * 1.6 ? 1.15 : d < R * .35 ? .86 : 1) - F.climb * P * .25; F.speed += clamp(wantV - V, -K.cruise * .06, K.cruise * .05) * dt;
     const c = Math.cos(F.climb); f.v = [Math.sin(F.line) * c * F.speed, Math.sin(F.climb) * F.speed, -Math.cos(F.line) * c * F.speed]; f.p = f.p.map((v, i) => v + f.v[i] * dt);
     pose(F, F.climb + .03 + Math.abs(F.bank) * .05); f.ctl.x += (clamp((wantBank - F.bank) * 1.5, -1, 1) - f.ctl.x) * Math.min(1, dt * 8); f.ctl.y = clamp((F.climb - was) / dt / pull, -1, 1) * .4; f.rpm = clamp(K.air + (wantV > V ? .3 : 0), 0, 1); f.ias = F.speed;
 

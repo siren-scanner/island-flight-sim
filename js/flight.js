@@ -28,6 +28,33 @@ const Flight = (() => {
     };
   }
 
+  // The F-22's flight computer. The pilot asks for roll and pitch; it works out the rates that keep the nose in line with
+  // the turn, inside the angle and g limits, and drives the aircraft straight to them. No limit is chased after the fact, so nothing hunts.
+  function computer(s, inp, dt, env, K, { sky, V, Vd, Q, al, be, pr, qr, rr }) { // sky: which way is up, as the aircraft sees it
+    const { hand, M, S, lift, top } = K, U = Math.max(V, 25);
+    // Bank of the flight path, not of the nose: with the nose 30 degrees high the two differ a lot, and steering by the nose spirals upwards
+    const mu = Math.atan2(-sky[0], sky[1] * Math.cos(al) - sky[2] * Math.sin(al)), cb = Math.cos(mu), sb = Math.sin(mu);
+    const fl = s.flapPos / 3 * lift[2], bend = Math.tanh((lift[0] + lift[1] * al + fl) / top), slope = Math.max(Q, 60) * S * lift[1] * Math.max(1 - bend * bend, .3) / M / U; // how fast the path bends per radian of angle
+    const liftG = Q * S * top * bend / M + K.push(s.rpm, V) * Math.sin(al) / M;
+    const hold = (liftG - G * sky[1]) / U; // pitch rate that keeps the present angle to the airflow
+    const share = 9 * G * M / (Math.max(Q, 60) * S * top), most = Math.min(env.assist ? hand.al : .58 + .37 * inp.brake, share < .98 ? (Math.atanh(share) * top - lift[0] - fl) / lift[1] : 9);
+    let p, q;
+    if (env.assist) {
+      const path = Math.asin(clamp(s.v[1] / Vd, -1, 1)); p = clamp(2.4 * (inp.x * hand.bank - mu), -hand.p, hand.p);
+      if (V < hand.slow && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12);
+      let rate; const turn = G * Math.tan(clamp(mu, -1.35, 1.35)) / U * sb * Math.cos(path);
+      if (Math.abs(inp.y) > .04) { const steepest = hand.up * (.3 + .7 * Math.max(cb, 0) ** .5), room = clamp(((inp.y > 0 ? steepest : .55) - path * Math.sign(inp.y)) / .35, 0, 1); /* banked, a pull tightens the turn instead of spiralling up */ rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .5 * Math.max(cb, 0); }
+      else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q) / Math.max(cb, .35);
+      q = hold + clamp(2.6 * (turn + rate - hold) / slope, -1.1, 1.1); // aims the flight path, not just the nose, so it holds as the speed falls
+    } else { p = inp.x * 3.6 * clamp(V / 120, .35, 1); q = inp.y * (inp.y > 0 ? .95 : .5); }
+    q = clamp(q, hold + 3 * (-.25 - al), hold + 3 * (most - al));
+    p *= clamp(1.15 - Math.abs(al), .35, 1); // roll gently with the nose high
+    const y = clamp(pr * Math.tan(clamp(al, -.9, .9)) + G * -sky[0] / (U * Math.cos(clamp(al, -.9, .9))) + 3 * be + inp.r * .25, -1.4, 1.4);
+    const grip = clamp(Q / 1800 + s.rpm * .5, .3, 1), P = clamp(7 * (p - pr), -11 * grip, 11 * grip), N = clamp(6 * (q - qr), -5 * grip, 5 * grip), Y = clamp(6 * (y - rr), -4 * grip, 4 * grip);
+    const ease = Math.min(1, dt * 14), c = s.ctl; // the surfaces you see follow smoothly
+    return { acc: [N, -Y, -P], a: c.x + (clamp(P / 6, -1, 1) - c.x) * ease, e: c.y + (clamp(N / 4 + al * .4, -1, 1) - c.y) * ease, r: c.r + (clamp(Y / 3, -1, 1) - c.r) * ease };
+  }
+
   // inp: x (right +), y (nose up +), r (right +), steer (nosewheel), brake 0..1. env: height, runway, hit, wind [x,y,z], assist.
   function step(s, inp, dt, env) {
     if (s.crashed) return;
@@ -56,8 +83,9 @@ const Flight = (() => {
     const rollFor = P => P * B / (2 * Vd) * K.roll[0] / K.roll[1] + 1.2 * ga * (P - pr);
 
     // Pilot or assistance to control surfaces
+    const fly = K.fbw && !s.ground ? computer(s, inp, dt, env, K, { sky: [rt[1], up[1], -f[1]], V, Vd, Q, al, be, pr, qr, rr }) : null;
     const vg = Math.hypot(v[0], v[2]); let e, a, r = inp.r, nose = inp.steer * Math.min(.5, 7 / (vg * vg + 1));
-    if (env.assist) {
+    if (fly) { a = fly.a; e = fly.e; r = fly.r; if (vg > 8) s.line = Math.atan2(v[0], -v[2]); s.bias = 0; } else if (env.assist) {
       if (s.ground) {
         a = inp.x * .3 - ga * (3 * s.bank + pr); e = inp.y - (K.sched ? 6 * Math.max(0, s.pitch - .2) : 0); s.hold = 0; // wings level while rolling
         // Steering asks for a turn rate; with the stick centred the aircraft keeps rolling straight, even in a crosswind
@@ -92,7 +120,6 @@ const Flight = (() => {
       if (al > .95) e -= ge_ * 12 * (al - .95 + Math.max(0, qr) * .4); // the computer lets the nose go past 50 degrees
       r += gr * (2.2 * be - .3 * rr);
     } else { a = inp.x; e = inp.y + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0); }
-    if (K.fbw && !s.ground && s.g > 8) e -= ge_ * (s.g - 8) * 1.6; // g limiter
     a = clamp(a, -1, 1); e = clamp(e, -1, 1); r = clamp(r, -1, 1);
     s.ctl.x = a; s.ctl.y = e; s.ctl.r = r;
 
@@ -159,7 +186,7 @@ const Flight = (() => {
     const acc = [0, 1, 2].map(i => (v[i] - old[i]) / dt + (i === 1 ? G : 0));
     s.g += (inv(q, acc)[1] / G - s.g) * Math.min(1, dt * 6);
     const Iw = w.map((n, i) => n * I[i]), gy = cross(w, Iw);
-    for (let i = 0; i < 3; i++) w[i] = clamp(w[i] + (T[i] - gy[i]) / I[i] * dt, -5, 5);
+    for (let i = 0; i < 3; i++) w[i] = clamp(w[i] + (fly && !s.ground ? fly.acc[i] : (T[i] - gy[i]) / I[i]) * dt, -5, 5);
     // Static grip: parked, the tyres hold until thrust overcomes them
     if (s.ground && was && Math.hypot(v[0], v[2]) < .25 && push < M * (.21 + inp.brake * 3.8)) { v[0] = v[2] = 0; w[1] = 0; }
     const dq = mul(q, [w[0], w[1], w[2], 0]);
