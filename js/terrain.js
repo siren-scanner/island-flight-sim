@@ -38,10 +38,18 @@ const World = (() => {
   const fields = [
     { id: 'maren', name: 'Port Maren', x: 700, z: 500, hdg: 0, len: 1300, wid: 32, elev: 14 },
     { id: 'stonehook', name: 'Stonehook', x: 5900, z: -5000, hdg: 50, len: 850, wid: 24, elev: 215 },
-    { id: 'lantern', name: 'Lantern Key', x: -6900, z: 4200, hdg: 100, len: 750, wid: 22, elev: 9 }
+    { id: 'lantern', name: 'Lantern Key', x: -6900, z: 4200, hdg: 100, len: 750, wid: 22, elev: 9 },
+    // The international airport: two parallel runways on reclaimed land. lo and hi: how far the level ground reaches to the left and right
+    { id: 'intl', name: 'Meridian International', x: 0, z: 9150, hdg: 90, len: 3000, wid: 46, elev: 8, lo: -170, hi: 1070, side: 'L', big: 1 },
+    { id: 'intl', name: 'Meridian International', x: 0, z: 10050, hdg: 90, len: 3000, wid: 46, elev: 8, lo: -1070, hi: 170, side: 'R', big: 1, twin: 1 },
+    // Seaplane base: a buoyed lane of open water
+    { id: 'coral', name: 'Coral Bay', x: 800, z: 3800, hdg: 90, len: 1400, wid: 70, elev: 0, water: 1 }
   ];
   for (const f of fields) {
     const h = f.hdg * Math.PI / 180;
+    // Runways are numbered by the compass heading you fly, in tens of degrees; with two side by side, L and R tell them apart
+    const num = d => String(Math.round(((d % 360) + 360) % 360 / 10) || 36).padStart(2, '0');
+    f.num = num(f.hdg) + (f.side || ''); f.back = num(f.hdg + 180) + (f.side ? f.side === 'L' ? 'R' : 'L' : '');
     f.dx = Math.sin(h); f.dz = -Math.cos(h); f.rx = Math.cos(h); f.rz = Math.sin(h);
   }
   // Position relative to a runway: along (from its centre, in its heading) and across (to the right).
@@ -51,7 +59,7 @@ const World = (() => {
   };
   const fieldDist = (f, x, z) => {
     const l = local(f, x, z);
-    return Math.hypot(Math.max(Math.abs(l.along) - f.len / 2 - 120, 0), Math.max(Math.abs(l.across) - 130, 0));
+    return Math.hypot(Math.max(Math.abs(l.along) - f.len / 2 - 120, 0), Math.max(l.across - (f.hi || 130), (f.lo || -130) - l.across, 0));
   };
 
   function raw(x, z) {
@@ -66,7 +74,7 @@ const World = (() => {
     let y = m > 0 ? 3 + Math.min(m * 90, 10) + Math.max(h, 0) * smooth(0, .2, m) + fbm(x / 420, z / 420, 4) * 14 * smooth(.05, .3, m) : m * 190 + 3;
     for (const f of fields) {
       const w = 1 - smooth(0, 620, fieldDist(f, x, z));
-      y += (f.elev - y) * w;
+      if (f.water) y += Math.min(0, -14 - y) * w; else y += (f.elev - y) * w;
     }
     return y;
   }
@@ -87,15 +95,15 @@ const World = (() => {
     const l = local(f, x, z);
     return Math.abs(l.along) < f.len / 2 && Math.abs(l.across) < f.wid / 2;
   });
-  const nearest = (x, z) => fields.reduce((a, f) => Math.hypot(f.x - x, f.z - z) < Math.hypot(a.x - x, a.z - z) ? f : a);
 
   // Upright cylinders the aircraft can fly into: x, z, radius, top height above sea level.
   const obstacles = [];
-  const hit = (x, y, z) => obstacles.some(o => y < o[3] && (x - o[0]) ** 2 + (z - o[1]) ** 2 < o[2] ** 2);
+  const blocks = []; // and square buildings: x from, x to, z from, z to, top
+  const hit = (x, y, z) => blocks.some(o => y < o[4] && x > o[0] && x < o[1] && z > o[2] && z < o[3]) || obstacles.some(o => y < o[3] && (x - o[0]) ** 2 + (z - o[1]) ** 2 < o[2] ** 2);
 
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-  return { SIZE, N, CELL, HALF, H, fields, local, fieldDist, height, slope, onRunway, nearest, obstacles, hit, noise, fbm, clamp, smooth, rnd };
+  return { SIZE, N, CELL, HALF, H, fields, local, fieldDist, height, slope, onRunway, obstacles, blocks, hit, noise, fbm, clamp, smooth, rnd };
 })();
 if (typeof module !== 'undefined') module.exports = World;

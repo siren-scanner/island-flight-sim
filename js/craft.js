@@ -5,11 +5,15 @@
 //  top: the most lift its wing can make (F-22: vortex lift and vectored thrust keep it flying at angles that stall the others)
 //  stop: reverse thrust or drag chute, metres per second squared, with spoilers, while braking on the ground
 //  hand: what assisted handling allows. vr lift-off, vref landing, cruise and vGear in m/s. dial: speed scale in knots
+//  floats: where the hull or floats meet the water, wl: height of the centre of mass when afloat, both for seaplanes
 const Craft = (() => {
   const legs = (M, x, y, zm, zn, main = .87) => { // springs that settle about 10 cm under the aircraft's own weight
     const leg = (p, share, nose) => { const m = M * share, k = m * 9.81 / .1; return { p, k, c: 1.1 * Math.sqrt(k * m), nose }; };
     return [leg([-x, y, zm], main / 2), leg([x, y, zm], main / 2), leg([0, y, zn], 1 - main, 1)];
   };
+  // Points along the bottom of the floats. Each carries its share of the weight at `draft` metres deep; the step, near the middle, also
+  // skims at speed and lifts the bow and stern clear.
+  const wet = (M, draft, list) => list.map(([p, share, step]) => { const k = M * 9.81 * share / draft; return { p, k, c: .9 * Math.sqrt(k * M * share), step }; });
   const bi = legs(720, .85, -1.25, -.62, 3.35, .84); bi[2].p[1] = -.42; bi[2].nose = -1;
   return {
     trainer: {
@@ -32,6 +36,28 @@ const Craft = (() => {
       hand: { bank: 1.1, p: 2.4, q: .7, up: .6, al: .2, slow: 33 },
       vr: 30, vref: 36, cruise: 62, level: 60, down: 40, air: .7, cam: 9.5, gate: 1, loop: 1, eye: [0, .72, .75], snd: 'prop', pitchHz: 1.15,
       dial: { max: 200, step: 10, lab: [50, 100, 150], green: [56, 150], amber: [150, 185], red: [185, 200] }
+    },
+    seaplane: {
+      name: 'Floatplane', about: 'Floatplane: lands on water or on a runway. Small wheels fold out of the floats by themselves over land.',
+      M: 1250, S: 17.6, B: 11, C: 1.6, I: [2300, 3200, 1650], aS: .28, h: 1.9, wl: 1.36, base: 2.3, side: .6, sched: 1,
+      lift: [.28, 4.7, .75], drag: [.037, .055, .05, .004, 0], push: (r, V) => r * Math.min(5000, 168000 / Math.max(V, 1)), spool: 1.8,
+      pitch: [.035, .9, 13, .36], roll: [.47, .08], yaw: [.08, .12, .04],
+      wheels: legs(1250, 1.35, -2, .3, -2, .87), hull: [[-5.4, 1.1, 0], [5.4, 1.1, 0], [0, -.35, -2.7], [0, -.65, 0], [0, 1.3, 0], [0, 1.7, 4.8]], tail: [0, -.05, 4.5],
+      floats: wet(1250, .36, [[[-1.35, -1.72, -2.1], .14], [[1.35, -1.72, -2.1], .14], [[-1.35, -1.72, .3], .2, 1], [[1.35, -1.72, .3], .2, 1], [[-1.35, -1.66, 2.2], .16], [[1.35, -1.66, 2.2], .16]]),
+      hand: { bank: .9, p: 1.1, q: .42, up: .42, al: .19, slow: 31 },
+      vr: 28, vref: 33, cruise: 54, level: 58, down: 45, air: .7, cam: 14, gate: 1, loop: 1, eye: [0, .88, .05], snd: 'prop', pitchHz: .95,
+      dial: { max: 160, step: 10, lab: [40, 80, 120], white: [43, 95], green: [52, 125], amber: [125, 150], red: [150, 160] }
+    },
+    boat: {
+      name: 'Flying boat', about: 'Flying boat: a big twin whose belly is a boat. It lands on water or on a runway, and its wheels sort themselves out.',
+      M: 15000, S: 96, B: 28.6, C: 3.4, I: [330000, 560000, 290000], aS: .28, h: 2.75, wl: 1.35, base: 7.6, side: .6, sched: 1,
+      lift: [.32, 5, .7], drag: [.034, .036, .08, .012, .05], push: (r, V) => r * Math.min(98000, 3.5e6 / Math.max(V, 1)), spool: 1.4, stop: 1.6, takeoffFlap: 1,
+      pitch: [.045, 1.1, 22, .5], roll: [.5, .09], yaw: [.09, .16, .06],
+      wheels: legs(15000, 2, -2.85, .8, -6.8, .89), hull: [[-14, 1.9, 0], [14, 1.9, 0], [0, .1, -9], [0, 2.2, 0], [0, 5.4, 9.4]], tail: [0, .1, 8.6],
+      floats: wet(15000, .75, [[[-.75, -2.1, -5.4], .15], [[.75, -2.1, -5.4], .15], [[-.85, -2.1, .7], .21, 1], [[.85, -2.1, .7], .21, 1], [[-.5, -1.9, 5.6], .14], [[.5, -1.9, 5.6], .14], [[-11.2, -1.1, 0], .06], [[11.2, -1.1, 0], .06]]),
+      hand: { bank: .8, p: .75, q: .3, up: .34, al: .19, slow: 40 },
+      vr: 41, vref: 46, cruise: 82, level: 58, down: 38, air: .62, cam: 31, gate: 1.5, loop: 1.7, eye: [0, 1.15, -6.7], snd: 'turbo', pitchHz: 1.1,
+      dial: { max: 260, step: 20, lab: [60, 120, 180], white: [66, 130], green: [82, 200], amber: [200, 235], red: [235, 260] }
     },
     airliner: {
       name: 'Island airliner', about: 'Island airliner: 16 tonnes and two turboprops. Heavy and slow to turn, so plan ahead.',

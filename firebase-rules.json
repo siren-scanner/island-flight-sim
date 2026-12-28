@@ -1,0 +1,66 @@
+{
+  "rules": {
+    "planes": {
+      "$room": {
+        ".read": "auth != null && $room.matches(/^[A-Z2-9]{5}$/)",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && $room.matches(/^[A-Z2-9]{5}$/)",
+          ".validate": "newData.hasChildren(['n', 'c', 'm', 'o', 'k', 's'])",
+          "n": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
+          "c": { ".validate": "newData.isString() && newData.val().length <= 12" },
+          "m": { ".validate": "newData.val() === 'fly' || newData.val() === 'fight'" },
+          "o": { ".validate": "newData.isBoolean()" },
+          "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1000" },
+          "s": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "open": {
+      ".read": "auth != null",
+      "$room": {
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && $room.matches(/^[A-Z2-9]{5}$/)",
+          ".validate": "newData.hasChildren(['n', 'm'])",
+          "n": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
+          "m": { ".validate": "newData.val() === 'fly' || newData.val() === 'fight'" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "hits": {
+      "$room": {
+        "$to": {
+          ".read": "auth != null && auth.uid === $to",
+          ".write": "auth != null && auth.uid === $to && !newData.exists()",
+          "$id": {
+            ".write": "auth != null && ((auth.uid === $to && !newData.exists()) || (!data.exists() && newData.child('f').val() === auth.uid && root.child('planes').child($room).child(auth.uid).exists()))",
+            ".validate": "newData.hasChildren(['f', 'd'])",
+            "f": { ".validate": "newData.isString()" },
+            "d": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 25" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+    "scores": {
+      ".read": "auth != null && query.limitToLast <= 200",
+      ".indexOn": "at",
+      "$key": {
+        ".write": "auth != null && $key.beginsWith(auth.uid + '_') && $key.length <= auth.uid.length + 9",
+        ".validate": "newData.hasChildren(['n', 'at', 's'])",
+        "n": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
+        "at": { ".validate": "newData.val() === now" },
+        "s": {
+          "$event": {
+            ".validate": "$event.matches(/^(rings|land|circuit|dog)-[a-z0-9]{1,12}$/) && newData.hasChildren(['0', '1'])",
+            "0": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7200" },
+            "1": { ".validate": "newData.isString() && newData.val().length <= 12" },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

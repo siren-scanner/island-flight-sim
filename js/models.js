@@ -69,7 +69,7 @@ const Models = (() => {
     const tail = s => { move.el.rotation.x = -s.ctl.y * .4; move.ru.rotation.y = s.ctl.r * .4; };
 
     const kinds = {
-      trainer() {
+      trainer(wet, RED = '#c62f22') {
       const hull = spread([[-2.42, .36, -.36, .28], [-2.3, .45, -.46, .37], [-2.0, .53, -.57, .44], [-1.2, .58, -.66, .5], [-.8, .6, -.7, .52], [.2, .61, -.72, .54], [1.2, .55, -.64, .54], [2.4, .35, -.34, .5], [3.6, .19, -.05, .45], [4.75, .05, .2, .4]], 4);
         add(loft(hull.map(r => oval(...r)), (i, j, x, y, z) => z < -2.25 ? '#c9ccca' : (y < -.02 + z * .06 ? RED : CREAM)));
         const cab = add(loft(spread([[-1.2, .5, .3, .5], [-.55, .54, .3, 1.12], [.75, .54, .3, 1.16], [1.35, .44, .3, .92], [2.15, .3, .3, .5]], 2).map(r => oval(...r, 3.6)), () => '#ffffff'), glass);
@@ -77,13 +77,14 @@ const Models = (() => {
         for (const s of [-1, 1]) {
           stick([s * .52, .46, -1.14], [s * .53, 1.1, -.52], .035, CREAM, frames); stick([s * .565, .4, -.1], [s * .55, 1.12, -.1], .045, CREAM, frames); stick([s * .56, .4, .75], [s * .54, 1.12, .75], .045, CREAM, frames); stick([s * .53, 1.1, .75], [s * .32, .5, 2.05], .05, CREAM, frames);
           stick([s * .56, -.5, -.25], [s * 2.8, 1.12, -.22], .035, CREAM, body, 2.2); stick([s * .56, -.5, -.2], [s * 2.8, 1.12, .32], .025, CREAM, body, 2);
+          if (wet) continue;
           stick([s * .42, -.6, .2], [s * 1.28, -1.02, .28], .06, '#c9ccca', body, 2);
           const x = s * 1.32;
           add(merge([[new THREE.CylinderGeometry(.22, .22, .15, 18).rotateZ(Math.PI / 2).translate(x, -1.08, .28), DARK]]));
           add(merge([[new THREE.SphereGeometry(1, 14, 10).scale(.13, .2, .5).translate(x, -.98, .36), RED]]));
         }
-        stick([0, -.4, -1.7], [0, -1.02, -1.62], .045, '#c9ccca');
-        add(merge([[new THREE.CylinderGeometry(.19, .19, .13, 18).rotateZ(Math.PI / 2).translate(0, -1.11, -1.6), DARK], [new THREE.SphereGeometry(1, 14, 10).scale(.12, .18, .42).translate(0, -1.0, -1.54), RED]]));
+        if (!wet) stick([0, -.4, -1.7], [0, -1.02, -1.62], .045, '#c9ccca');
+        if (!wet) add(merge([[new THREE.CylinderGeometry(.19, .19, .13, 18).rotateZ(Math.PI / 2).translate(0, -1.11, -1.6), DARK], [new THREE.SphereGeometry(1, 14, 10).scale(.12, .18, .42).translate(0, -1.0, -1.54), RED]]));
         for (const s of [-1, 1]) add(merge([[new THREE.SphereGeometry(.13, 10, 8).scale(1.1, .8, .4).translate(s * .24, .02, -2.36), DARK]]));
         stick([.3, -.5, -1.7], [.3, -.82, -1.5], .05, '#8d8f8e');
 
@@ -115,6 +116,52 @@ const Models = (() => {
         rod([-.56, 1.13, -.56], [.56, 1.13, -.56], .03, light);
         move.outsideOnly = [cab, frames];
         move.pose = s => { ailerons(s); flaps(s); tail(s); };
+      },
+
+      seaplane() {
+        const BLUE = '#1f6fa8'; kinds.trainer(true, BLUE);
+        const legs = [];
+        for (const s of [-1, 1]) {
+          const hull = spread([[-3.1, .06, -1.2, -1.1], [-2.85, .2, -1.42, -1.0], [-2.2, .33, -1.64, -.98], [-1, .37, -1.73, -.98], [.3, .37, -1.73, -.98], [.34, .36, -1.66, -.98], [1.8, .3, -1.6, -1.0], [2.9, .14, -1.32, -1.06]], 3);
+          add(loft(hull.map(([z, w, lo, hi]) => oval(z, w, lo, hi, 2.3, 20).map(p => [p[0] + s * 1.35, p[1], p[2]])), (i, j, x, y) => y > -1.1 ? BLUE : y > -1.3 ? CREAM : '#c9ccca'));
+          for (const z of [-1.3, .75]) { stick([s * .5, -.5, z * .75], [s * 1.35, -1.02, z], .045, '#c9ccca', body, 2); stick([0, -1.05, z], [s * 1.35, -1.02, z], .035, '#c9ccca'); }
+          stick([s * .5, -.5, .5], [s * 1.35, -1.02, -1.2], .025, '#c9ccca');
+          stick([s * 1.35, -1.2, 2.85], [s * 1.35, -1.75, 3.0], .05, '#55595b', body, 3);
+          for (const z of [-2, .3]) { const g = new THREE.Group(); g.position.set(s * 1.35, -1.5, z); body.add(g); add(merge([tyre(z > 0 ? .2 : .14, .12, 0, z > 0 ? -.3 : -.36, 0)]), paint, g); legs.push(g); }
+        }
+        const pose = move.pose; move.pose = s => { pose(s); for (const g of legs) { g.position.y = -1.5 + (1 - s.gear) * .38; g.visible = s.gear > .05; } };
+      },
+
+      boat() {
+        const YEL = '#f4c21d', RED2 = '#c8321f', GREY = '#d9dcd8';
+        const hull = spread([[-9.3, .15, .1, .5], [-8.9, .6, -.45, .85], [-7.9, 1.05, -1.25, 1.3], [-6.6, 1.25, -1.85, 1.62], [-4.5, 1.32, -2.1, 1.75], [.7, 1.32, -2.12, 1.75], [.75, 1.3, -1.9, 1.75], [3.5, 1.15, -1.75, 1.7], [6.2, .8, -1.1, 1.62], [9, .4, .25, 1.55], [10.4, .12, 1, 1.45]], 5);
+        // A boat's V bottom under a rounded cabin
+        const ring = ([z, w, lo, hi]) => oval(z, w, lo, hi, 2.7, 32).map(([x, y]) => [x, y < (lo + hi) / 2 ? Math.max(y, lo + Math.abs(x) * .32) : y, z]);
+        add(loft(hull.map(ring), (i, j, x, y, z) => y < -1.15 + z * .05 ? RED2 : Math.abs(y + .72 - z * .05) < .16 ? '#ffffff' : YEL));
+        const win = []; for (const s of [-1, 1]) for (const z of [-4.9, -4, -3.1, 2.6, 3.5]) win.push(slab(.05, .42, .5, s * 1.3, .75, z, '#14262e')); add(merge(win));
+        const nose = add(loft(spread([[-7.75, .55, .9, 1.35], [-7.1, .95, .95, 1.95], [-6.2, 1.1, 1.0, 2.12], [-5.4, .9, 1.2, 1.9]], 2).map(r => oval(...r, 2.6, 24)), () => '#ffffff'), glass);
+        const y = x => 2.15 + Math.abs(x) * .004, le = x => -1.75 + Math.max(0, Math.abs(x) - 6) * .05, ch = x => 3.6 - Math.max(0, Math.abs(x) - 6) * .13, col = (i, j, x) => Math.abs(x) > 12.6 ? RED2 : YEL;
+        panel([-14.3, -14.2, -12.61, -12.6, -6, 0, 6, 12.6, 12.61, 14.2, 14.3], y, le, x => ch(x) * (Math.abs(x) > 14.25 ? .8 : 1), 0, .75, 1, col);
+        move.fl = flapPanel(-8.6, -1.6, y, le, ch, .75, 1, () => YEL); move.fr = flapPanel(1.6, 8.6, y, le, ch, .75, 1, () => YEL);
+        move.al = flapPanel(-14, -8.7, y, le, ch, .75, 1, () => RED2); move.ar = flapPanel(8.7, 14, y, le, ch, .75, 1, () => RED2);
+        add(merge([ball(1.2, .5, 2.6, 0, 1.75, .1, YEL)]));
+        for (const s of [-1, 1]) {
+          add(loft(spread([[-4.1, .4, 2.05, 2.75], [-3.8, .58, 1.86, 2.95], [-2, .62, 1.8, 3.0], [.6, .5, 1.95, 2.85], [2.6, .12, 2.3, 2.6]], 3).map(([z, w, lo, hi]) => oval(z, w, lo, hi, 2.3, 20).map(p => [p[0] + s * 4.3, p[1], p[2]])), (i, j, x, Y, z) => z < -3.7 ? '#5d6468' : YEL));
+          prop(s * 4.3, 2.4, -4.2, 1.95, .5, 4, RED2);
+          add(loft(spread([[-1.7, .05, -.8, -.6], [-1.3, .3, -1.05, -.4], [0, .38, -1.15, -.35], [1.4, .1, -.75, -.45]], 3).map(([z, w, lo, hi]) => oval(z, w, lo, hi, 2.2, 14).map(p => [p[0] + s * 11.2, p[1], p[2]])), (i, j, x, Y) => Y > -.7 ? YEL : RED2));
+          stick([s * 11.2, -.5, -.5], [s * 11.2, 2.15, -.5], .08, GREY, body, 2.4); stick([s * 11.2, -.5, .6], [s * 11.2, 2.15, .3], .06, GREY, body, 2.4); stick([s * 1.2, .3, -.6], [s * 6.6, 2.1, -.5], .08, GREY, body, 2.4);
+        }
+        add(up(flat([[6.4, 1.4], [8.4, 2.3], [9.4, 5.4], [10.6, 5.5], [10.5, 1.2]], .24, YEL))); add(up(flat([[8.9, 3.8], [9.4, 5.4], [10.6, 5.5], [10.6, 3.8]], .26, RED2)));
+        move.ru = new THREE.Group(); move.ru.position.set(0, 0, 10.6); body.add(move.ru); add(up(flat([[-.05, 1.4], [.8, 1.6], [.8, 5.2], [.02, 5.35]], .16, YEL)), paint, move.ru);
+        const ty = () => 3.6, tl = x => 8.7 + Math.abs(x) * .1, tc = x => 1.9 - Math.abs(x) * .16; panel([-5, -4.9, 0, 4.9, 5], ty, tl, tc, 0, .7, 1, () => YEL);
+        move.el = new THREE.Group(); move.el.position.set(0, 3.6, 10.08); body.add(move.el); add(lay(flat([[-4.9, .05], [4.9, .05], [4.85, .4], [0, .62], [-4.85, .4]], .1, RED2)), paint, move.el);
+        const legs = [[-2, .8], [2, .8], [0, -6.8]].map(([x, z]) => { const g = new THREE.Group(); g.position.set(x * .68, -1.2, z); body.add(g); const r = x ? .5 : .32, X = x * .32; stick([0, 0, 0], [X, r - 1.6, 0], .1, GREY, g); add(merge([tyre(r, .3, X, r - 1.6, 0)]), paint, g); return g; });
+        lights([-14.35, 2.25, -.6], [14.35, 2.25, -.6], [0, 5.7, 10.2]);
+        const d = add(loft(spread([[-7.9, .8, .1, .72], [-7.45, .98, .1, .8], [-7.3, 1, .1, .76]], 2).map(r => oval(...r, 3)), () => '#ffffff'), dark, inside); d.castShadow = false;
+        const roof = add(loft([[-7.3, .85, 1.62, 1.8], [-5.6, 1.1, 1.66, 1.8]].map(r => oval(...r, 4)), () => '#ffffff'), light, inside); roof.castShadow = false;
+        for (const x of [-.95, -.33, .33, .95]) rod([x * 1.05, .75, -7.5], [x * .92, 1.66, -7.15], .035, light);
+        const shell = body.children[0]; move.outsideOnly = [nose, shell];
+        move.pose = s => { ailerons(s); flaps(s); tail(s); legs.forEach((g, i) => { g.visible = s.gear > .03; g.rotation.x = i < 2 ? 0 : -(1 - s.gear) * 1.7; g.rotation.z = i < 2 ? (i ? 1 : -1) * (1 - s.gear) * 1.6 : 0; }); };
       },
 
       biplane() {

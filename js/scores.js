@@ -2,7 +2,7 @@
 const Scores = (() => {
   const SITE = 'https://siren-scanner.github.io/island-flight-sim/', MAX = 40;
   const EVENTS = { rings: ['Ring course', 'time'], land: ['Landing', 'points'], circuit: ['Takeoff and landing', 'points'], dog: ['Dogfight', 'points'] };
-  const crafts = Object.keys(Craft), tags = { maren: 'Port Maren', stonehook: 'Stonehook', lantern: 'Lantern Key', easy: 'Easy', medium: 'Medium', hard: 'Hard', ace: 'Ace' };
+  const crafts = Object.keys(Craft), tags = { maren: 'Port Maren', stonehook: 'Stonehook', lantern: 'Lantern Key', intl: 'Meridian International', coral: 'Coral Bay', easy: 'Easy', medium: 'Medium', hard: 'Hard', ace: 'Ace' };
   const better = (ev, a, b) => b === undefined || (EVENTS[ev][1] === 'time' ? a < b : a > b);
   const cleanName = n => String(n ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
@@ -53,7 +53,10 @@ const Scores = (() => {
     }
     save(); return names;
   }
+  // Scores fetched from the online board: checked like any others, but never stored here
+  const rank = (list, ev, craft) => list.map(r => ({ ...clean(r), id: r.id, me: r.me })).filter(r => r.s?.[ev + '.' + craft]).map(r => ({ id: r.id, n: r.n, v: r.s[ev + '.' + craft][0], tag: tags[r.s[ev + '.' + craft][1]] || '', me: r.me, mine: true })).sort((a, b) => EVENTS[ev][1] === 'time' ? a.v - b.v : b.v - a.v).slice(0, 50);
   return {
+    SITE, rank, get mine() { return data.board[data.me]; },
     EVENTS, add, link, take, tags,
     get me() { return data.board[data.me]?.n || ''; }, get id() { return data.me; },
     get pilots() { return data.mine.map(id => [id, data.board[id].n]); },

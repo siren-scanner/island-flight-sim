@@ -45,7 +45,7 @@ const Hud = (() => {
       g.save(); g.rotate(-s.hdg); ticks(g, 36, 0, 2 * PI, 14, 3);
       ['N', '3', '6', 'E', '12', '15', 'S', '21', '24', 'W', '30', '33'].forEach((t, i) => { g.save(); g.rotate(i * PI / 6); text(g, t, 0, -65, i % 3 ? 21 : 28, i ? '#f6efdf' : '#ff7a62', 700); g.restore(); }); g.restore();
       g.fillStyle = '#ffcf4a'; g.beginPath(); g.moveTo(0, -97); g.lineTo(-9, -80); g.lineTo(9, -80); g.fill();
-      text(g, String(Math.round(deg(s.hdg)) % 360).padStart(3, '0') + '°', 0, 0, 34, '#fff', 700);
+      text(g, String(Math.round(deg(s.hdg)) % 360 || 360).padStart(3, '0') + '°', 0, 0, 34, '#fff', 700);
     },
     climb(g, s) {
       const f = v => -PI / 2 + Math.max(-2, Math.min(2, v / 1000)) * 1.35; ticks(g, 16, f(-2000), f(2000), 15, 4);
@@ -67,20 +67,23 @@ const Hud = (() => {
   function makeMap() {
     const n = 300, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), im = g.createImageData(n, n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const x = (i / n - .5) * World.SIZE, z = (j / n - .5) * World.SIZE, h = World.height(x, z), s = 1 + World.clamp((h - World.height(x + 80, z + 80)) / 150, -.3, .3);
+      const x = (i / n - .5) * World.SIZE, z = (j / n - .5) * World.SIZE, h = World.height(x, z), s = h < -25 ? 1 : 1 + World.clamp((h - World.height(x + 80, z + 80)) / 150, -.3, .3);
       const k = h < -25 ? [15, 90, 112] : h < 0 ? [40, 135, 150] : h < 6 ? [232, 212, 160] : h < 130 ? [122, 160, 84] : h < 480 ? [66, 112, 66] : h < 720 ? [140, 128, 118] : [245, 247, 250];
       im.data.set([k[0] * s, k[1] * s, k[2] * s, 255], (j * n + i) * 4);
     }
     g.putImageData(im, 0, 0); base = c;
   }
-  function map(s, target, rings, at) {
+  function map(s, target, rings, at, others = []) {
     const c = $('map'); if (!c.clientWidth) return; const d = fit(c), g = c.getContext('2d'), W = c.width;
     const span = 13000, x0 = s.p[0] - span / 2, z0 = s.p[2] - span / 2, k = W / span, X = x => (x - x0) * k, Y = z => (z - z0) * k;
     g.fillStyle = '#0f5a70'; g.fillRect(0, 0, W, W); g.drawImage(base, X(-World.HALF), Y(-World.HALF), World.SIZE * k, World.SIZE * k);
-    for (const f of World.fields) { g.strokeStyle = '#fff'; g.lineWidth = 3 * d; const l = Math.max(f.len / 2, 500); g.beginPath(); g.moveTo(X(f.x - f.dx * l), Y(f.z - f.dz * l)); g.lineTo(X(f.x + f.dx * l), Y(f.z + f.dz * l)); g.stroke(); }
+    for (const f of World.fields) { g.strokeStyle = f.water ? '#ffb27a' : '#fff'; g.lineWidth = (f.big ? 2.4 : 3) * d; const l = Math.max(f.len / 2, 500); g.beginPath(); g.moveTo(X(f.x - f.dx * l), Y(f.z - f.dz * l)); g.lineTo(X(f.x + f.dx * l), Y(f.z + f.dz * l)); g.stroke(); }
     if (rings) rings.forEach((r, i) => { g.fillStyle = i < at ? '#ffffff55' : i === at ? '#ff4b33' : '#fff'; g.beginPath(); g.arc(X(r.x), Y(r.z), (i === at ? 4 : 2.4) * d, 0, 7); g.fill(); });
+    for (const o of others) { g.fillStyle = o.foe ? '#ff4b33' : '#ffd23e'; g.strokeStyle = '#0008'; g.lineWidth = d; g.beginPath(); g.arc(World.clamp(X(o.x), 4 * d, W - 4 * d), World.clamp(Y(o.z), 4 * d, W - 4 * d), 4 * d, 0, 7); g.fill(); g.stroke(); }
     if (target) { const m = 7 * d, cx = World.clamp(X(target.x), m, W - m), cy = World.clamp(Y(target.z), m, W - m); g.strokeStyle = '#ff4b33'; g.lineWidth = 2.4 * d; g.beginPath(); g.arc(cx, cy, 6 * d, 0, 7); g.stroke(); }
     g.save(); g.translate(W / 2, W / 2); g.rotate(s.hdg); g.scale(d, d); g.fillStyle = '#d23c2a'; g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(0, 3.5); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
+    // Heading, for phones held upright, where there is no room for the compass
+    const w = 46 * d, h = 19 * d; g.fillStyle = '#0c3442e6'; g.fillRect((W - w) / 2, W - h, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'; text(g, String(Math.round(deg(s.hdg)) % 360 || 360).padStart(3, '0') + '°', W / 2, W - h / 2 + d, 15 * d, '#fff', 700);
   }
   return { gauges, map, makeMap };
 })();

@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Flight sim">
 <meta name="theme-color" content="#0c3442">
 <title>Island flight sim</title>
-<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, a stunt biplane, a twin-propeller airliner or an F-22 jet over an island chain: take off, tour freely, race a ring course, score a landing, fly a full circuit, or dogfight a computer pilot at four difficulties. Pilots have names and share a scoreboard by link. It has thumb-stick and throttle touch controls, keyboard and gamepad support, dials, a map, full screen, and day, golden hour and night. Also: airplane game, fighter jet, plane simulator.">
+<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, a stunt biplane, a twin-propeller airliner, an F-22 jet or seaplanes that land on water over an island chain with an international airport: tour freely, race a ring course, score a landing, fly a circuit, or dogfight the computer. Pilots have names and share a scoreboard by link. It has thumb-stick and throttle touch controls, keyboard and gamepad support, dials, a map, full screen, and day, golden hour and night. Also: airplane game, fighter jet, plane simulator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=6e0bb0ae">
+<link rel="stylesheet" href="style.css?v=fea2d589">
 </head>
 <body class="in-menu">
 <main id="view">
@@ -36,7 +36,7 @@
 </section>
 <form id="menu">
   <h1>Island flight sim</h1>
-  <p id="lead">Four aircraft, three airfields and a lot of open water.</p>
+  <p id="lead">Six aircraft, an international airport and a lot of open water.</p>
   <button id="mFull" type="button" hidden>Full screen</button>
   <div id="who"><button id="bWho" type="button">Add your name</button><button id="bScores" type="button">Scores</button></div>
   <div id="opts"></div>
@@ -46,14 +46,17 @@
 </form>
 <div id="shade" hidden><div id="card" role="dialog" aria-labelledby="cTitle"><h2 id="cTitle"></h2><div id="cBody"></div><div id="cBtns"></div></div></div>
 <script src="js/three.min.js?v=d3e51b93"></script>
-<script src="js/terrain.js?v=2e29d121"></script>
-<script src="js/craft.js?v=5ee0aff9"></script>
-<script src="js/flight.js?v=9251f6a3"></script>
-<script src="js/dogfight.js?v=4a6384b9"></script>
-<script src="js/scores.js?v=0ae52977"></script>
-<script src="js/models.js?v=995dc813"></script>
-<script src="js/scene.js?v=df6c9f44"></script>
-<script src="js/hud.js?v=8844c98f"></script>
-<script src="js/main.js?v=f54a5dea"></script>
+<script src="js/terrain.js?v=83fcc678"></script>
+<script src="js/craft.js?v=2fb3111e"></script>
+<script src="js/flight.js?v=b76250c0"></script>
+<script src="js/dogfight.js?v=45567ce2"></script>
+<script src="js/online.js?v=b495fac4"></script>
+<script src="js/arena.js?v=912f5fde"></script>
+<script src="js/scores.js?v=7b5918c2"></script>
+<script src="js/net.js?v=6f5bb36c"></script>
+<script src="js/models.js?v=09f08f8f"></script>
+<script src="js/scene.js?v=643f746f"></script>
+<script src="js/hud.js?v=cfab2c8d"></script>
+<script src="js/main.js?v=18f094fe"></script>
 </body>
 </html>

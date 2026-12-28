@@ -11,3 +11,7 @@ Pilot names and scores are kept in each player's browser. Players compare scores
 `python3 build-single.py` packs the game into one HTML file and a zip of it.
 
 Built with [three.js](https://threejs.org) (MIT licence).
+
+## Multiplayer
+
+Multiplayer and the online scoreboard run on a Firebase project (Realtime Database and anonymous sign-in). They stay hidden until its public web settings are in `js/online.js`. Paste `firebase-rules.json` into the database's Rules tab first: it stops players from changing each other's data.

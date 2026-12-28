@@ -7,7 +7,7 @@
   // ---------- options ----------
   const OPTS = [
     ['craft', 'Aircraft', Object.fromEntries(Object.entries(Craft).map(([k, c]) => [k, c.name]))],
-    ['mode', 'Flight', { free: 'Free flight', rings: 'Ring course', land: 'Landing', circuit: 'Takeoff and landing', dog: 'Dogfight' }],
+    ['mode', 'Flight', { free: 'Free flight', rings: 'Ring course', land: 'Landing', circuit: 'Takeoff and landing', dog: 'Dogfight', ...Net.ready ? { multi: 'Multiplayer' } : {} }],
     ['level', 'Enemy pilot', Object.fromEntries(Object.entries(Dogfight.LEVELS).map(([k, l]) => [k, l.name]))],
     ['field', 'Airfield', Object.fromEntries(fields.map(f => [f.id, f.name]))],
     ['start', 'Start', { ground: 'On the runway', air: 'In the air' }],
@@ -51,28 +51,30 @@
   // ---------- game state ----------
   let state = 'menu', s, camMode = 0, t = 0, ringAt = 0, clock = 0, flown = false, bounces = 0, endT = 0, coach = 0, lastTouch = null;
   let wind = [0, 0, 0], look = { yaw: 0, pitch: 0, hold: 0 };
-  const field = () => fields.find(f => f.id === cfg.field) || fields[0];
+  const field = () => { const f = fields.find(f => f.id === cfg.field); return f && (!f.water || K().floats) ? f : fields[0]; }; // only seaplanes can use the water
+  const face = d => String(Math.round(d) % 360 || 360).padStart(3, '0') + '°', runway = f => (f.water ? 'Water lane ' : 'Runway ') + f.num;
+  const armed = () => !!duel || Net.room?.m === 'fight';
   const COURSE = [[700, -2100, 130], [-150, -3700, 120], [-1500, -5100, 150], [-3300, -5100, 140], [-4900, -4100, 110], [-5700, -2600, 60], [-5100, -900, 60], [-3500, 500, 90], [-1700, 1900, 80], [-300, 3400, 70], [1500, 3500, 60], [2900, 1900, 80], [2500, 100, 95]]
     .map(([x, z, up], i, a) => { const p = a[Math.max(i - 1, 0)], n = a[Math.min(i + 1, a.length - 1)]; return { x, z, y: Math.max(height(x, z), 0) + up, ry: Math.atan2(n[0] - p[0], n[1] - p[1]) }; });
 
   // Takeoff and landing: gates round the airfield as [along, across, height above it], measured from the runway centre.
   // Stonehook has a mountain beyond its far end, so there you leave and come back over the low side.
   function circuit(f) {
-    const L = f.len / 2, k = f.id === 'lantern' ? -1 : 1, z = K().loop; // faster aircraft get a wider circuit
+    const L = f.len / 2, k = f.id === 'lantern' || f.id === 'intl' ? -1 : 1, z = K().loop; // faster aircraft get a wider circuit
     const g = f.id === 'stonehook' ? [[-700, 0, 85], [-1700, -400, 140], [-2800, -750, 170], [-3300, -350, 170], [-2300, 0, 135], [-1300, 0, 80]]
       : [[700, 0, 75], [1250, k * 750, 150], [0, k * 1300, 200], [-1300, k * 1250, 190], [-2000, k * 600, 140], [-1300, 0, 80]];
     for (const q of g) { q[0] = q[0] * z + Math.sign(q[0]) * L; q[1] *= z; q[2] *= z; }
     const at = ([a, c]) => [f.x + f.dx * a + f.rx * c, f.z + f.dz * a + f.rz * c];
     return g.map((q, i) => { const [x, z] = at(q), p = at(g[Math.max(i - 1, 0)]), n = at(g[Math.min(i + 1, 5)]), end = i === 0 || i === 5; return { x, z, y: Math.max(f.elev + q[2], height(x, z) + 60), ry: end ? Math.atan2(f.dx, f.dz) : Math.atan2(n[0] - p[0], n[1] - p[1]) }; });
   }
-  let duel = null;
+  let duel = null, arena = null, spotN = 0;
   let course = [], hits = 0, swerve = 0, leftTar = false;
   const landingScore = (l, f) => { const vs = Math.abs(lastTouch.vs), past = l.along + f.len / 2; return clamp(100 - Math.max(0, vs - .7) * 16 - Math.max(0, Math.abs(l.across) - .8) * 3 - Math.min(Math.abs(past - 190) / 9, 30) - (bounces - 1) * 6, 0, 100); };
 
   function begin(demo) {
     const f = field(); t = clock = ringAt = bounces = endT = coach = 0; flown = false; lastTouch = null; look.yaw = look.pitch = 0;
     acc = 0; camQ = null; flyby = null;
-    const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id); duel = null; Scene3.setFoe(null); $('bFire').hidden = demo || cfg.mode !== 'dog'; $('bFlap').hidden = !$('bFire').hidden;
+    const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id); duel = arena = null; Scene3.setFoe(null); Scene3.tracers([]); $('bFire').hidden = demo || cfg.mode !== 'dog' && Net.room?.m !== 'fight'; if (!demo) Net.craft(id); $('bFlap').hidden = !$('bFire').hidden;
     if (demo) { s = make(2500, 330, 2600, -20, Math.min(k.cruise, 105), k.level / 100); wind = [0, 0, 0]; Scene3.setRings([]); return; }
     // A breeze blows partly across the runway
     const a = (f.hdg + 55) * Math.PI / 180; wind = cfg.wind === 'breeze' ? [-Math.sin(a) * 5.5, 0, Math.cos(a) * 5.5] : [0, 0, 0];
@@ -80,10 +82,12 @@
     Scene3.setRings(course, k.gate);
     const back = f.id === 'stonehook' && cfg.mode !== 'land' ? -1 : 1; // depart away from the mountain
     if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.fight || k.air); s.gear = s.gearDown = k.vGear ? 0 : 1; s.keepUp = true; gearWas = s.gearDown; flown = true; Scene3.setFoe(id); }
+    else if (Net.room?.m === 'fight') { const old = lastArena; arena = Arena.create(); if (old?.code === Net.room.code) arena.lost = old.lost; arena.code = Net.room.code; lastArena = arena; let g = 0; for (let i = 0; i < 25; i++) g = Math.max(g, height(700 + (i % 5 - 2) * 950, 3300 + ((i / 5 | 0) - 2) * 950)); const o = Arena.spot(Net.room.slot + spotN++, g); s = make(o.x, o.y, o.z, o.hdg, Dogfight.pace(k), k.fight || k.air); if (k.vGear || k.floats) s.gear = 0; s.gearDown = false; s.keepUp = true; gearWas = false; flown = true; }
     else if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
     else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); flown = true; }
     else if (cfg.start === 'air') { s = make(f.x, Math.max(f.elev, 0) + 330, f.z, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
-    else { const d = back * (f.len / 2 - 40); s = make(f.x - f.dx * d, f.elev + k.h + .02, f.z - f.dz * d, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); }
+    else { const n = cfg.mode === 'multi' && Net.room ? Net.room.slot : 0, d = back * (f.len / 2 - 40 - Math.ceil(n / 2) * 45), c = n ? (n % 2 ? 1 : -1) * f.wid * .22 : 0; // in company, line up in a staggered row
+      s = make(f.x - f.dx * d + f.rx * c, f.water ? k.wl : f.elev + k.h + .02, f.z - f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); if (f.water) { s.gear = 0; s.gearDown = false; } gearWas = s.gearDown; }
     setThr(s.thr); flapLabel();
   }
   function setState(n) {
@@ -95,12 +99,12 @@
     buttons.forEach(([label, fn], i) => { const b = document.createElement('button'); b.textContent = label; if (!i) b.className = 'go'; b.onclick = fn; $('cBtns').append(b); if (!i && !touch) b.focus({ preventScroll: true }); });
   }
   const fly = () => { setState('fly'); };
-  const again = () => { begin(); fly(); }, toMenu = () => { begin(true); setState('menu'); };
-  const pause = () => { if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
+  const again = () => { begin(); fly(); }, toMenu = () => { Net.leave(); lastArena = null; begin(true); setState('menu'); };
+  const pause = () => { if (state === 'fly' && Net.room) return roomCard(); if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
 
   $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
-  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free'; $('about').textContent = K().about; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
-  $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); again(); });
+  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; const wet = $('field-coral'); wet.closest('label').hidden = !K().floats; if (!K().floats && cfg.field === 'coral') { cfg.field = 'maren'; $('field-maren').checked = true; } $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free' && cfg.mode !== 'multi'; $('about').textContent = K().about; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
+  $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); if (cfg.mode === 'multi') openRooms(); else again(); });
 
   // ---------- pilots and scores ----------
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -108,7 +112,7 @@
   function sheet(title, body, buttons) {
     $('cTitle').textContent = title; $('cBody').replaceChildren(...body); $('cBtns').replaceChildren(...buttons.map(([label, fn], i) => el('button', { textContent: label, className: i ? '' : 'go', type: 'button', onclick: fn }))); $('shade').hidden = false; $('card').scrollTop = 0;
   }
-  const close = () => { $('shade').hidden = true; who(); };
+  const close = () => { Net.unwatch(); $('shade').hidden = true; who(); };
   const who = () => { $('bWho').textContent = Scores.me ? 'Pilot: ' + Scores.me : 'Add your name'; };
   function openPilot(then = close) {
     const box = el('input', { type: 'text', id: 'pName', maxLength: 16, placeholder: 'Nickname', autocomplete: 'off', enterKeyHint: 'done' }), note = el('p', { textContent: Scores.me ? 'Sharing this device? Give each person their own pilot.' : 'Pick a nickname for the scoreboard. No account or password.' });
@@ -124,22 +128,90 @@
     const area = el('textarea', { value: text + ' ' + url, readOnly: true }); area.setAttribute('aria-label', 'Link to copy'); let ok = false; try { await navigator.clipboard.writeText(area.value); ok = true; } catch { }
     sheet(ok ? 'Link copied' : 'Copy this link', [el('p', { textContent: 'Paste it into a message. When they open it, these scores join their scoreboard.' }), area], [['Back to scores', () => openScores()], ['Close', close]]); if (!ok) area.select();
   }
-  let evShown = 'rings', craftShown = '';
+  let evShown = 'rings', craftShown = '', world = null; // world: the online board while it is shown
   function openScores(ev, news) {
     if (ev) { evShown = Scores.EVENTS[ev] ? ev : 'rings'; craftShown = cfg.craft; } craftShown ||= cfg.craft;
     const pick = (label, list, val, fn) => { const e = el('select', { onchange() { fn(e.value); fill(); } }, ...list.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === val }))); e.setAttribute('aria-label', label); return e; };
+    const tab = (t, everyone) => el('button', { type: 'button', textContent: t, className: 'plain' + (!!world === everyone ? ' on' : ''), async onclick() {
+      if (!everyone) { world = null; return openScores(); } world = []; openScores(); const e = $('board').previousSibling; e.hidden = false; e.textContent = 'Fetching scores…';
+      try { if (Scores.mine) await Net.publish(Scores.id, Scores.mine); world = await Net.board(); if (e.isConnected) openScores(); } catch { e.textContent = 'Could not reach the online scoreboard. Check your connection.'; }
+    } });
     const board = el('ol', { id: 'board' }), empty = el('p', {}), fill = () => {
-      const rows = Scores.table(evShown, craftShown); empty.textContent = rows.length ? '' : 'No scores here yet. Fly this one to set the first.'; empty.hidden = !!rows.length;
+      const rows = world ? Scores.rank(world, evShown, craftShown) : Scores.table(evShown, craftShown); empty.textContent = rows.length ? '' : 'No scores here yet. Fly this one to set the first.'; empty.hidden = !!rows.length;
       board.replaceChildren(...rows.map((r, i) => { const x = r.mine ? el('i') : el('button', { type: 'button', textContent: '×', onclick() { Scores.remove(r.id); fill(); } }); if (!r.mine) x.setAttribute('aria-label', 'Remove ' + r.n); return el('li', { className: r.me ? 'me' : '' }, String(i + 1), el('span', { textContent: r.n }, ...r.tag ? [el('small', { textContent: r.tag })] : []), el('b', { textContent: Scores.EVENTS[evShown][1] === 'time' ? time(r.v) : r.v }), x); }));
     }; fill();
-    sheet('Scores', [...news ? [el('p', { textContent: news })] : [], el('div', { className: 'row' }, pick('Event', Object.entries(Scores.EVENTS).map(([k, v]) => [k, v[0]]), evShown, v => evShown = v), pick('Aircraft', Object.entries(Craft).map(([k, c]) => [k, c.name]), craftShown, v => craftShown = v)), empty, board],
+    sheet('Scores', [...news ? [el('p', { textContent: news })] : [], ...Net.ready ? [el('div', { className: 'row' }, tab('This device', false), tab('Everyone online', true))] : [], el('div', { className: 'row' }, pick('Event', Object.entries(Scores.EVENTS).map(([k, v]) => [k, v[0]]), evShown, v => evShown = v), pick('Aircraft', Object.entries(Craft).map(([k, c]) => [k, c.name]), craftShown, v => craftShown = v)), empty, board],
       [Scores.me ? ['Send my scores', () => send(false)] : ['Add your name', () => openPilot(() => openScores())], ...Scores.me ? [["Send everyone's scores", () => send(true)]] : [], ['Close', close]]);
   }
   $('bWho').onclick = () => openPilot(); $('bScores').onclick = () => openScores(cfg.mode);
+  // ---------- multiplayer rooms ----------
+  const KIND = { fly: 'Fly together', fight: 'Dogfight' }; let lastArena = null;
+  const TROUBLE = { gone: 'Nobody is in that room now. Check the code, or start your own.', full: `That room is full. Rooms hold ${Net.MOST + 1} players.`, code: 'Codes are five letters and numbers.', load: 'Could not load multiplayer. Check your connection and try again.', slow: 'The connection is too slow. Try again in a moment.' };
+  function openRooms(note) {
+    if (!Scores.me) return openPilot(() => openRooms());
+    const msg = el('p', { textContent: note || `Flying the ${K().name} as ${Scores.me}. Pick a room, or start one.` }), list = el('div', { className: 'rooms' }, el('p', { textContent: 'Looking for open rooms…' }));
+    const box = el('input', { type: 'text', id: 'rCode', maxLength: 5, placeholder: 'Room code', autocomplete: 'off', autocapitalize: 'characters', enterKeyHint: 'go' }); box.setAttribute('aria-label', 'Room code'); box.onkeydown = e => { if (e.key === 'Enter') enter(box.value); };
+    const kind = el('select', {}, ...Object.entries(KIND).map(([value, textContent]) => el('option', { value, textContent }))); kind.setAttribute('aria-label', 'Kind of room');
+    const b = (textContent, onclick, className = 'plain') => el('button', { type: 'button', textContent, onclick, className });
+    sheet('Multiplayer', [msg, el('h3', { textContent: 'Open rooms' }), list, el('h3', { textContent: 'Join with a code' }), el('div', { className: 'row' }, box, b('Join', () => enter(box.value))),
+      el('h3', { textContent: 'Start a room' }), el('div', { className: 'row' }, kind), el('div', { className: 'row two' }, b('Private room', () => enter(Net.newCode(), { o: false, m: kind.value })), b('Open room', () => enter(Net.newCode(), { o: true, m: kind.value }))),
+      el('p', { className: 'fine', textContent: 'Private: only people with the code can join. Open: anyone playing can join and see your nickname, so do not use your full name.' })], [['Close', close]]);
+    $('cBtns').firstChild.className = '';
+    Net.watch(rooms => {
+      if (!list.isConnected) return; if (!rooms) return list.replaceChildren(el('p', { textContent: TROUBLE.load }));
+      list.replaceChildren(...rooms.length ? rooms.map(r => { const x = b('', () => enter(r.code)); x.disabled = r.full; x.append(el('b', { textContent: KIND[r.m] }), el('small', { textContent: `${r.full ? 'Full: ' : ''}${r.names.join(', ')}` })); return x; }) : [el('p', { textContent: 'No open rooms right now. Start one and others can join you.' })]);
+    }).catch(e => { if (list.isConnected) list.replaceChildren(el('p', { textContent: TROUBLE[e.message] || TROUBLE.load })); });
+  }
+  let joining = false;
+  async function enter(code, make) {
+    if (joining) return; code = String(code).trim().toUpperCase(); if (!Net.valid(code)) return openRooms(TROUBLE.code); joining = true; Net.unwatch();
+    sheet(make ? 'Starting a room' : 'Joining', [el('p', { textContent: 'Connecting…' })], []);
+    try { await Net.join(code, { n: Scores.me, c: cfg.craft }, make); cfg.mode = 'multi'; $('mode-multi').checked = true; showOpts(); store.set('cfg', cfg); again(); if (make && !make.o) roomCard(); else say(make ? 'Your open room is ready. Others can join any time.' : Net.room.m === 'fight' ? 'You are in. Everyone is a target.' : 'You are in. Look for the names in the sky.', 5); }
+    catch (e) { if (!TROUBLE[e.message]) console.error(e); openRooms(TROUBLE[e.message] || 'Could not join. Try again in a moment.'); } finally { joining = false; }
+  }
+  function roomCard(note) {
+    const r = Net.room, url = Scores.SITE + '#room=' + r.code; card('Paused', '', [['Resume', fly], ['Invite someone', async () => {
+      const text = `Come and fly with me. Room ${r.code}:`; if (touch && navigator.share) try { return await navigator.share({ title: 'Island flight sim', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
+      let ok = false; try { await navigator.clipboard.writeText(text + ' ' + url); ok = true; } catch { } if (Net.room) roomCard(ok ? 'Link copied. Paste it into a message.' : url);
+    }], ['Start again', again], ['Leave room', toMenu]]);
+    const kills = p => r.m === 'fight' ? `, ${p.k} shot down` : '';
+    $('cBody').replaceChildren(el('p', { textContent: `${r.o ? 'Open' : 'Private'} room, ${KIND[r.m].toLowerCase()}. ${note || 'Others keep flying while you pause.'}` }), el('p', { className: 'big', textContent: r.code }), el('ul', { id: 'crew' }, el('li', { textContent: `${r.n} (you), ${K().name}${kills(r)}` }), ...[...Net.peers.values()].map(p => el('li', { textContent: `${p.n}, ${Craft[p.c].name}${kills(p)}` }))));
+  }
+  Net.on.join = p => { if (state === 'fly') say(`${p.n} is here.`, 3); }; Net.on.gone = p => { if (state === 'fly') say(`${p.n} left.`, 3); };
+  Net.on.lost = () => say('Connection lost. Trying again…', 6); Net.on.back = () => say('Connected again.', 2);
+  Net.on.kill = p => { if (state !== 'fly') return; say(`You shot down ${p.n}.`, 3); Sound.chime(660); };
+  Net.on.hit = (p, d) => { if (!arena || s.crashed) return; const dead = Arena.hurt(arena, p.id, d); if (arena.safe <= 0) { Sound.burst(240, .2, .9); if (!dead) say(`${p.n} is hitting you. Turn hard.`, 1); } if (dead) { s.crashed = 'shot'; boom(s.p, s.v); Net.down(p.id); } };
+  let away; document.addEventListener('visibilitychange', () => { clearTimeout(away); if (document.hidden && Net.room) away = setTimeout(() => { if (Net.room) toMenu(); }, 60000); }); // do not leave an empty aircraft hanging there
+  addEventListener('pagehide', () => Net.leave());
+
+  // Everyone else in the room, as they are drawn this frame
+  let crew = [], tagEls = new Map();
+  function company(dt) {
+    const T = Net.now(); crew = Net.room ? [...Net.peers.values()].filter(p => p.buf.length && T - p.seen < 6).map(p => { const x = Net.sample(p, T); return Object.assign(x, { id: p.id, n: p.n }); }) : [];
+    for (const p of crew) { const peer = Net.peers.get(p.id); if (p.crashed && !peer.fell && state === 'fly') { boom(p.p, p.v); if (Math.hypot(p.p[0] - s.p[0], p.p[2] - s.p[2]) < 2500) Sound.burst(120, 1.2, .5); } peer.fell = !!p.crashed; }
+    if (Net.room) Net.send(s, arena ? arena.hp : 100, inp.fire && !!arena);
+    if (!arena) return;
+    const ev = Arena.step(arena, s, crew, inp.fire && state === 'fly', dt); if (ev.shot) Sound.burst(700, .09, .5); if (ev.theirs) Sound.burst(420, .09, .15);
+    if (ev.hit) { const f = ev.hit; Sound.burst(2600, .08, .3); Scene3.puff(...f.p, { spread: 5, vx: f.v[0], up: f.v[1], vz: f.v[2], size: 1.4, grow: 5, life: .35, a: .9, c: [1, .8, .4] }); }
+    for (const [id, d] of ev.post) Net.hit(id, d);
+    if ((smoke -= dt) < 0) { smoke = .07; for (const [hp, q] of [...crew.map(p => [p.hp, p]), [arena.hp, s]]) if (hp < 50 && !q.crashed) Scene3.puff(...q.p, { spread: 1, size: 1.6, grow: 3, life: 1.5, a: .2 + (50 - hp) * .009, c: hp < 25 ? [.12, .11, .11] : [.5, .5, .5] }); }
+  }
+  function tags(w, h) { // names over the other aircraft
+    const seen = new Set(); for (const p of crew) {
+      if (p.crashed || p === arena?.target) continue; const v = V(p.p); // the target already has its marker v.y += K().cam * .1 + 4; const d = v.distanceTo(cam.position); v.applyMatrix4(cam.matrixWorldInverse); if (v.z > 0) continue; v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+      seen.add(p.id); let e = tagEls.get(p.id); if (!e) { tagEls.set(p.id, e = el('div', { className: 'tag' })); $('view').append(e); }
+      const t = `${p.n}  ${d < 950 ? Math.round(d / 50) * 50 + ' m' : (d / 1000).toFixed(1) + ' km'}`; if (e.textContent !== t) e.textContent = t; e.style.transform = `translate(${(v.x + 1) / 2 * w}px,${(1 - v.y) / 2 * h}px) translate(-50%,-100%)`; e.classList.toggle('foe', !!arena);
+    }
+    for (const [id, e] of tagEls) if (!seen.has(id)) { e.remove(); tagEls.delete(id); }
+  }
+
   function arrived() { // opened from a friend's link
+    const inv = /^#room=([A-Za-z0-9]{5})$/.exec(location.hash);
+    if (inv && Net.ready) { history.replaceState(null, '', location.pathname + location.search); const code = inv[1].toUpperCase(); if (Net.room?.code === code) return; if (state !== 'menu') toMenu(); return Scores.me ? invited(code) : openPilot(() => invited(code)); }
     const names = Scores.take(location.hash); if (!names) return; history.replaceState(null, '', location.pathname + location.search); const at = Scores.first(names);
     if (state === 'fly') pause(); if (state === 'card') toMenu(); if (at) [evShown, craftShown] = at; openScores('', names.length ? `Added scores from ${names.join(', ')}.` : 'There were no new pilots in that link.');
   }
+  const invited = code => sheet('Join room ' + code, [el('p', { textContent: `You will fly the ${K().name} as ${Scores.me}. To use another aircraft, choose it on the menu first, then open the link again.` })], [['Join', () => { Sound.start(); enter(code); }], ['Close', close]]);
   addEventListener('hashchange', arrived); who();
 
   // ---------- input ----------
@@ -202,9 +274,9 @@
 
   function readInput(dt) {
     const k = (a, b) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0), sgn = cfg.pull === 'down' ? 1 : -1;
-    let x = k('ArrowRight', 'ArrowLeft'), y = k('ArrowDown', 'ArrowUp') * sgn, r = k('KeyD', 'KeyA'), br = held.has(duel ? 'KeyB' : 'Space') || brakeBtn; inp.fire = !!duel && (held.has('Space') || fireBtn);
+    let x = k('ArrowRight', 'ArrowLeft'), y = k('ArrowDown', 'ArrowUp') * sgn, r = k('KeyD', 'KeyA'), br = held.has(armed() ? 'KeyB' : 'Space') || brakeBtn; inp.fire = armed() && (held.has('Space') || fireBtn);
     let pad; try { pad = [...navigator.getGamepads()].find(Boolean); } catch { }
-    if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[duel ? 1 : 0]?.pressed; inp.fire ||= !!duel && !!pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
+    if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[armed() ? 1 : 0]?.pressed; inp.fire ||= armed() && !!pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
     const soft = v => Math.sign(v) * Math.abs(v) ** 1.5; // finer control near the centre
     const analog = stick.x || stick.y;
     x = clamp(x + soft(stick.x), -1, 1); y = clamp(y + soft(stick.y) * sgn, -1, 1);
@@ -296,15 +368,18 @@
       const d = Math.hypot(s.p[0] - f.x, s.p[2] - f.z) - f.len / 2;
       if (lastTouch) return s.ias > 3 ? (touch ? 'Down. Throttle to zero and hold Brake.' : 'Down. Throttle to zero (S) and hold Space.') : '';
       const far = K().vref / 33;
+      if (d > 2450 * far) return `${runway(f)}: fly heading ${face(f.hdg)} until the numbers are ahead of you.`;
       if (d > 2150 * far) return `Aim for the near end of the runway. Keep about ${knots(K().vref)} knots with the throttle.`;
       if (d > 1300 * far) return `Four lights beside the runway: two white and two red is the right slope.${K().lift[2] && s.flap < 3 ? ' Lower full flaps now.' : ''}`;
       if (s.agl < 14 && d < 400) return `Throttle to zero, then gently ${climbDo()} to settle.`; return '';
     }
     if (duel) return duel.him <= 0 ? '' : t < 9 ? 'Chase the red marker. Aim the cross at the yellow ring and hold ' + (touch ? 'Fire.' : 'Space.') : duel.range > 2500 ? 'Turn back towards the red marker.' : '';
+    if (arena) return t < 8 ? `Aim the cross at the yellow ring and hold ${touch ? 'Fire' : 'Space'}. You cannot be hit for the first few seconds.` : !crew.length ? 'Nobody else is here yet. Pause to invite someone.' : '';
     if (cfg.mode === 'rings') return ringAt === 0 && t < 9 ? 'Fly through the red ring. The clock starts there.' : '';
     if (cfg.start === 'air') return t < 7 ? `${touch ? 'Right thumb steers, left thumb sets power.' : 'Arrow keys steer, W and S set power.'} Go anywhere.` : '';
     if (coach === 0 && s.agl > 45) { coach = 1; clock = t; }
     if (coach === 1) return t - clock < 9 ? `You are flying. Ease the throttle to about ${Math.round(K().air * 100)} and explore, or land at another airfield on the map.` : '';
+    if (s.ground && s.thr < .9 && !flown && t < 7 && coach < 2) { const rev = Math.cos(s.hdg - f.hdg * Math.PI / 180) < 0; return `${f.name}, ${f.water ? 'water lane' : 'runway'} ${rev ? f.back : f.num}. Take off on heading ${face(f.hdg + (rev ? 180 : 0))}.`; }
     if (s.ground && s.thr < .9 && !flown) return thr + (touch ? ' all the way up.' : ' full throttle.');
     if (s.ground && !flown) return s.ias < K().vr ? `Keep straight. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
     return s.agl < 45 && !flown ? 'Hold a gentle climb.' : '';
@@ -313,7 +388,7 @@
 
   let gearWas = 1, machWas = 0;
   function extras() { // gear calls, vapour and the sound barrier
-    const k = K(); if (k.vGear && !s.ground && s.gearDown !== gearWas) say(s.gearDown ? 'Wheels coming down' : 'Wheels up', 1.8); gearWas = s.gearDown;
+    const k = K(); if ((k.vGear || k.floats) && !s.ground && s.gearDown !== gearWas) say(s.gearDown ? 'Wheels coming down' : 'Wheels up', 1.8); gearWas = s.gearDown;
     if (!k.jet || s.crashed) return;
     if (s.mach >= 1 && machWas < 1) { say('Through the sound barrier', 2.5); Sound.burst(70, 1.6, 1); for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, w = Flight.rot(s.q, [Math.cos(a) * 5, Math.sin(a) * 4, 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: 1, vx: s.v[0] * .96, up: s.v[1] * .96, vz: s.v[2] * .96, size: 3, grow: 9, life: .6, a: .4, c: [1, 1, 1] }); } }
     machWas = s.mach;
@@ -348,7 +423,7 @@
       endT = t + 1.8; Sound.burst(s.crashed === 'water' ? 500 : 160, 1.4, .9); const w = s.crashed === 'water';
       for (let i = 0; i < 70; i++) Scene3.puff(s.p[0], s.p[1], s.p[2], w ? { spread: 11, up: 12 + Math.random() * 14, fall: 14, size: 2, grow: 3, life: 2.4, a: .75, c: [.92, .97, 1] } : { spread: 8, up: 3 + Math.random() * 8, size: 2.5, grow: 5, life: 3.2, a: .5, c: i % 3 ? [.24, .22, .21] : [.6, .5, .4] });
     }
-    if (s.crashed) { if (t > endT) { const [a, b] = WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], ['Change flight', toMenu]]); } return; }
+    if (s.crashed) { if (t > endT) { if (arena) { const by = Net.peers.get(arena.by); again(); return say(by ? `${by.n} shot you down. Back in the fight.` : 'Back in the fight.', 3); } const [a, b] = WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], [Net.room ? 'Leave room' : 'Change flight', toMenu]]); } return; }
 
     if (cfg.mode === 'circuit') {
       const l = World.local(f, s.p[0], s.p[2]);
@@ -374,9 +449,9 @@
       }
     }
     if (lastTouch && s.ground && s.ias < 1.6 + Math.hypot(...wind) && Math.hypot(s.v[0], s.v[2]) < 1.2) {
-      const on = World.onRunway(s.p[0], s.p[2]), l = World.local(on || f, lastTouch.x, lastTouch.z), vs = Math.abs(lastTouch.vs);
+      const on = World.onRunway(s.p[0], s.p[2]) || (K().floats && s.water ? lastTouch.runway : null), l = World.local(on || f, lastTouch.x, lastTouch.z), vs = Math.abs(lastTouch.vs);
       if (cfg.mode === 'land' || cfg.mode === 'circuit') {
-        if (on !== f || !lastTouch.runway) return card('Off the runway', '<p>Down safely, but not on the tarmac. Line up earlier and keep the centreline under the nose.</p>', [['Try again', again], ['Change flight', toMenu]]);
+        if (on?.id !== f.id || !lastTouch.runway) return card('Off the runway', `<p>${f.water ? 'Down safely, but outside the buoys. Line up earlier and land between them.' : 'Down safely, but not on the tarmac. Line up earlier and keep the centreline under the nose.'}</p>`, [['Try again', again], ['Change flight', toMenu]]);
         const past = l.along + f.len / 2, land = landingScore(l, f);
         if (cfg.mode === 'circuit') {
           const up = leftTar ? 0 : Math.round(clamp(20 - Math.max(0, swerve - 1.5) * 2, 0, 20)), gates = hits * 5, down = Math.round(land / 2), all = up + gates + down, key = own('circuit.' + f.id), best = store.get(key, 0); if (all > best) store.set(key, all); Scores.record('circuit', cfg.craft, all, f.id);
@@ -393,27 +468,28 @@
     let m = coaching(), warn = false; if (sayT > 0) m = sayTxt;
     if (s.stall) { m = 'Stall: lower the nose'; warn = true; } else if (!s.ground && s.vs < -9 && s.agl < Math.max(90, -s.vs * 5) && !s.crashed) { m = 'Pull up'; warn = true; }
     hint(s.crashed ? '' : m, warn);
-    const info = $('info'); info.hidden = !course.length;
-    if (cfg.mode === 'circuit') { info.firstChild.textContent = !flown ? 'Takeoff' : ringAt < 6 ? `Gate ${ringAt + 1}` : 'Landing'; info.lastChild.textContent = !flown ? field().name : `${hits} of 6 flown`; }
+    const info = $('info'); info.hidden = !course.length && !Net.room; if (Net.room) { info.firstChild.textContent = arena ? `${Net.room.k} down, ${arena.lost} lost` : Net.room.code; info.lastChild.textContent = `${arena ? Net.room.code + ', ' : ''}${Net.peers.size + 1} ${Net.peers.size ? 'players' : 'player'}`; }
+    if (cfg.mode === 'circuit') { info.firstChild.textContent = !flown ? 'Takeoff' : ringAt < 6 ? `Gate ${ringAt + 1}` : 'Landing'; info.lastChild.textContent = !flown ? `${runway(field())}, ${face(field().hdg)}` : `${hits} of 6 flown`; }
     if (cfg.mode === 'rings') { info.firstChild.textContent = time(ringAt ? t - clock : 0); info.lastChild.textContent = `Ring ${Math.min(ringAt + 1, COURSE.length)} of ${COURSE.length}`; }
-    const foe = duel && duel.him > 0 ? { x: duel.foe.p[0], y: duel.foe.p[1], z: duel.foe.p[2] } : null, f = field(), th = foe || (course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null);
+    const mate = arena?.target, foe = mate ? { x: mate.p[0], y: mate.p[1], z: mate.p[2] } : duel && duel.him > 0 ? { x: duel.foe.p[0], y: duel.foe.p[1], z: duel.foe.p[2] } : null, f = field(), th = foe || (course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null);
     const mk = $('marker'); mk.hidden = !th || !!s.crashed;
     if (th && !mk.hidden) {
       const v = new THREE.Vector3(th.x, th.y, th.z), d = v.distanceTo(cam.position), w = $('view').clientWidth, h = $('view').clientHeight; v.applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
       let x = v.x * (behind ? -1 : 1), y = v.y * (behind ? -1 : 1); const off = behind || Math.abs(x) > .88 || Math.abs(y) > .8; let rot = 0;
       if (off) { const k = Math.max(Math.abs(x) / (touch ? w < h * 1.05 ? .3 : .62 : .82), Math.abs(y) / .5, 1e-4); rot = Math.atan2(x * w, y * h) - Math.PI / 4; x /= k; y /= k; }
       mk.classList.toggle('off', off); mk.style.transform = `translate(${(x + 1) / 2 * w}px,${(1 - y) / 2 * h}px)`; mk.firstChild.style.transform = off ? `rotate(${rot}rad)` : ''; mk.firstChild.style.display = !off && d < 500 && !foe ? 'none' : '';
-      mk.lastChild.textContent = d < 500 && !off && !foe ? '' : `${foe ? 'Enemy' : cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : f.name}  ${(d / 1000).toFixed(1)} km`;
+      mk.lastChild.textContent = d < 500 && !off && !foe ? '' : `${mate ? mate.n : foe ? 'Enemy' : cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : runway(f)}  ${(d / 1000).toFixed(1)} km`;
     }
-    mk.classList.toggle('foe', !!foe); $('hp').hidden = !duel;
-    if (duel) {
-      const bars = $('hp').querySelectorAll('i'); bars[0].style.transform = `scaleX(${duel.me / 100})`; bars[1].style.transform = `scaleX(${duel.him / 100})`;
-      const w = $('view').clientWidth, h = $('view').clientHeight, live = !!foe && !s.crashed && camMode !== 2, g = foe && Dogfight.lead(s, duel.foe), far = foe ? Math.max(duel.range || 600, 250) : 600;
+    mk.classList.toggle('foe', !!foe); $('hp').hidden = !duel && !arena; $('hp').classList.toggle('solo', !!arena); tags($('view').clientWidth, $('view').clientHeight);
+    if (arena) $('hp').querySelector('i').style.transform = `scaleX(${arena.hp / 100})`;
+    if (duel || arena?.target) {
+      if (duel) { const bars = $('hp').querySelectorAll('i'); bars[0].style.transform = `scaleX(${duel.me / 100})`; bars[1].style.transform = `scaleX(${duel.him / 100})`; }
+      const w = $('view').clientWidth, h = $('view').clientHeight, live = !!foe && !s.crashed && camMode !== 2, g = foe && (arena ? arena.aim : Dogfight.lead(s, duel.foe)), reach = arena ? arena.aim.d : duel.range, far = foe ? Math.max(reach || 600, 250) : 600;
       const put = (el, dir, show) => { const v = V(s.p).addScaledVector(V(dir), far).applyMatrix4(cam.matrixWorldInverse), ok = show && v.z < 0; v.applyMatrix4(cam.projectionMatrix); el.hidden = !ok || Math.abs(v.x) > 1 || Math.abs(v.y) > 1; el.style.transform = `translate(${(v.x + 1) / 2 * w}px,${(1 - v.y) / 2 * h}px)`; };
-      put($('sight'), Dogfight.nose(s), live); put($('pip'), g ? g.dir : [0, 0, -1], live && duel.range < 1300); $('sight').classList.toggle('on', !!duel.guide);
+      put($('sight'), Dogfight.nose(s), live); put($('pip'), g ? g.dir : [0, 0, -1], live && reach < 1300); $('sight').classList.toggle('on', !!(arena || duel).guide);
     } else $('sight').hidden = $('pip').hidden = true;
     Scene3.rings.forEach((r, i) => { r.visible = i >= ringAt && i < ringAt + 4; r.material.color.set(i === ringAt ? '#ff3a22' : '#ffffff'); });
-    Hud.map(s, th, course, ringAt); Hud.gauges(s, K().dial);
+    Hud.map(s, th, course, ringAt, crew.filter(p => !p.crashed).map(p => ({ x: p.p[0], z: p.p[2], foe: !!arena }))); Hud.gauges(s, K().dial);
   }
 
   // ---------- main loop ----------
@@ -424,25 +500,26 @@
     const gust = cfg.wind === 'breeze' && state !== 'menu' ? Math.min(s.agl / 30, 1) : 0, n = k => World.noise(t * .55, k) * 1.6 * gust;
     env.wind = [wind[0] + n(3.3), n(7.7) * .9, wind[2] + n(11.1)];
     const before = s.p.slice(); acc += dt; while (acc >= 1 / 240) { Flight.step(s, inp, 1 / 240, env); acc -= 1 / 240; }
+    if (Net.room) company(dt); else if (crew.length) crew = [];
     if (state === 'fly') rules(dt, before);
   }
-  function draw(dt) { camera(dt); if (duel) { Scene3.poseFoe(duel.foe, dt); Scene3.tracers(duel.shots, cam.position); } Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
+  function draw(dt) { camera(dt); Scene3.others(crew, dt); if (arena) Scene3.tracers(arena.shots, cam.position); if (duel) { Scene3.poseFoe(duel.foe, dt); Scene3.tracers(duel.shots, cam.position); } Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
   function frame(now) {
     requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = clamp(raw, 0, .1); last = now;
-    if (state !== 'card') { advance(dt); if (state === 'fly') overlay(); } draw(state === 'card' ? 0 : dt); Sound.tick(state === 'fly');
+    if (state !== 'card' || Net.room) { advance(dt); if (state === 'fly') overlay(); } draw(state === 'card' && !Net.room ? 0 : dt); Sound.tick(state === 'fly');
     if (raw < .2) { slow += raw; if (++frames === 50) { if (slow / 50 > .024 && scale > .55) { scale *= .85; layout(); } frames = slow = 0; } } // trade sharpness for a steady frame rate
   }
 
   function boot(old) {
     try { renderer = Scene3.init($('gl'), touch); } catch (e) { console.error(e); $('fly').textContent = '3D graphics are not available'; $('lead').textContent = 'This browser could not start WebGL. Try another browser, or turn on hardware acceleration.'; return; }
     ready = true; Hud.makeMap(); if (old?.cfg) Object.assign(cfg, old.cfg); for (const [k] of OPTS) { const e = $(k + '-' + cfg[k]); if (e) e.checked = true; } Scene3.setLook(cfg.look); showOpts(); begin(true); layout();
-    if (old?.s?.craft && old.state === 'fly' && cfg.mode !== 'dog') { begin(); s = old.s; ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
+    if (old?.s?.craft && old.state === 'fly' && cfg.mode !== 'dog' && cfg.mode !== 'multi') { begin(); s = old.s; ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
     $('fly').disabled = false; $('fly').textContent = 'Fly'; arrived(); last = performance.now(); requestAnimationFrame(frame);
     window.claude?.hot?.snapshot?.(() => ({ cfg, s, state: state === 'card' && !s.crashed && $('cTitle').textContent === 'Paused' ? 'fly' : state, ringAt, clock, t, flown, hits, swerve, leftTar }));
   }
   // Say what went wrong on screen, since most players cannot open a console
   addEventListener('error', e => { if (e.message && e.message !== 'Script error.') { $('hint').hidden = false; $('lead').textContent = $('hint').textContent = 'Something broke: ' + e.message + ' (' + String(e.filename).split('/').pop().slice(0, 30) + ':' + e.lineno + ', ' + cfg.craft + ')'; } });
   const start = d => boot(d ?? {});
-  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get s() { return s; }, get duel() { return duel; }, get cam() { return cam; } };
+  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; } };
   setTimeout(() => window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data), 30);
 }

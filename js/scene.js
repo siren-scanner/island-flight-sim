@@ -1,6 +1,6 @@
 // Everything you see: sky, sea, islands, airfields, clouds and the aircraft model.
 const Scene3 = (() => {
-  const { SIZE, N, CELL, HALF, H, fields, height, slope, fieldDist, noise, fbm, smooth, clamp, rnd, obstacles } = World;
+  const { SIZE, N, CELL, HALF, H, fields, blocks, height, slope, fieldDist, noise, fbm, smooth, clamp, rnd, obstacles } = World;
   const C = (h) => new THREE.Color(h);
 
   // ---------- shared light and haze ----------
@@ -231,7 +231,7 @@ const Scene3 = (() => {
     const hull = new THREE.SphereGeometry(1, 8, 5, 0, 6.3, Math.PI / 2, Math.PI / 2).scale(1.7, 1.5, 6).translate(0, .8, 0);
     const sail = new THREE.BufferGeometry(); sail.setAttribute('position', new THREE.Float32BufferAttribute([0, 2, -4.5, 0, 14, 0, 0, 2, -.3, 0, 2, .2, 0, 15, .2, .8, 2.2, 5.4], 3)); sail.computeVertexNormals();
     const boats = [];
-    for (let i = 0; i < 3000 && boats.length < 46; i++) { const x = (rnd() - .5) * 19000, z = (rnd() - .5) * 19000, h = height(x, z); if (h < -6 && h > -60) boats.push([M4(x, 0, z, rnd() * 6.3, 1 + rnd() * .5)]); }
+    for (let i = 0; i < 3000 && boats.length < 46; i++) { const x = (rnd() - .5) * 19000, z = (rnd() - .5) * 19000, h = height(x, z); if (h < -6 && h > -60 && !fields.some(f => fieldDist(f, x, z) < 500)) boats.push([M4(x, 0, z, rnd() * 6.3, 1 + rnd() * .5)]); }
     instances(merge([[hull, '#f4f4f0'], [sail, '#fff8ea'], [new THREE.CylinderGeometry(.12, .12, 14, 4).translate(0, 8, 0), '#6b4a2f']]), lam({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }), boats, false);
   })();
 
@@ -240,7 +240,7 @@ const Scene3 = (() => {
   const papis = [], socks = [];
   const flatMat = o => lam({ ...o, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -8 });
   function runwayTexture(f) {
-    const c = document.createElement('canvas'), W = 256, L = 4096; c.width = W; c.height = L;
+    const c = document.createElement('canvas'), W = f.big ? 512 : 256, L = 4096; c.width = W; c.height = L;
     const g = c.getContext('2d'), px = W / f.wid, py = L / f.len;
     g.fillStyle = '#4a4d50'; g.fillRect(0, 0, W, L);
     for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},${rnd() * .05})`; g.fillRect(rnd() * W, rnd() * L, 4 + rnd() * 40, 10 + rnd() * 120); }
@@ -253,23 +253,89 @@ const Scene3 = (() => {
       const n = 8, w = W / (n * 2 + 1); // far end first, drawn upside down to the reader at this end
       for (let i = 0; i < n; i++) g.fillRect(w * (i * 2 + 1), 6 * py, w, 28 * py);
       for (const s of [-1, 1]) g.fillRect(W / 2 + s * 5 * px - 1.6 * px, 210 * py, 3.2 * px, 34 * py);
-      const num = String(Math.round(((f.hdg + (end ? 0 : 180)) % 360) / 10) || 36).padStart(2, '0');
+      const num = end ? f.num : f.back;
       g.save(); g.translate(W / 2, 55 * py); g.rotate(Math.PI); g.scale(1, py / px * 1.7);
-      g.font = `700 ${10 * px}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(num, 0, 0); g.restore(); g.restore();
+      g.font = `700 ${(f.big ? 15 : 10) * px}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(num, 0, 0); g.restore(); g.restore();
     }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   }
+  // The seaplane base: buoys along the lane, a pier with huts at the shore
+  function waterLane(f, at, ry) {
+    const buoy = merge([[new THREE.CylinderGeometry(1.1, 1.3, 1.2, 10).translate(0, .3, 0), '#ff6a1f'], [new THREE.ConeGeometry(.8, 2, 8).translate(0, 1.8, 0), '#ffffff']]), list = [], end = [];
+    for (let d = -f.len / 2; d <= f.len / 2 + 1; d += 100) for (const s of [-1, 1]) { const [x, z] = at(d, s * f.wid / 2); (Math.abs(d) > f.len / 2 - 1 ? end : list).push([M4(x, 0, z)]); lamps.push([x, 3, z, Math.abs(d) > f.len / 2 - 1 ? d < 0 ? '#39ff8a' : '#ff3b30' : '#ffe2a8']); }
+    const m = lam({ vertexColors: true, flatShading: true }); instances(buoy, m, list); instances(buoy, m, end.map(([t]) => [t.clone().scale(new THREE.Vector3(1.9, 1.9, 1.9))]));
+    for (let i = 0; i < 4; i++) { const [x, z] = at(-f.len / 2 + 190, -f.wid / 2 - 14 - i * 10); papis.push({ i: lamps.length, x, z, y: 1.5, a: [3.7, 3.25, 2.75, 2.3][i] }); lamps.push([x, 1.5, z, '#ffffff', 1.5]); }
+    let shore = 0; while (shore < 900 && height(...at(0, -shore)) < 1.5) shore += 10; // walk left from the lane until there is land
+    const from = 150, long = shore - from + 20, wood = '#8a6a48', parts = [[box(5, .5, long, 0, 1.7, -from - long / 2), wood], [box(46, .5, 7, 0, 1.7, -from), wood], [box(9, 4, 7, 17, 4, -from), '#f3ead6'], [box(10, .5, 8, 17, 6.2, -from), '#1f6fa8'], [box(6, 3.4, 6, -17, 3.7, -from), '#f3ead6'], [box(7, .5, 7, -17, 5.6, -from), '#c9372c']];
+    for (let d = from; d < shore; d += 18) for (const s of [-2.2, 2.2]) parts.push([box(.5, 9, .5, s, -2.6, -d), '#5a4632']);
+    instances(merge(parts), m, [[M4(f.x, 0, f.z, ry + Math.PI / 2)]]);
+    for (const [al, r] of [[17, 7], [-17, 5]]) { const [x, z] = at(al, -from); obstacles.push([x, z, r, 6.5]); }
+    const src = Models.make('seaplane').body; for (const al of [-34, 36]) { const o = src.clone(), [x, z] = at(al, -from - 2); o.position.set(x, 1.36, z); o.rotation.y = ry - (al > 0 ? .3 : -.2); scene.add(o); obstacles.push([x, z, 4.5, 3.4]); }
+  }
+
+  // The international airport's buildings, between its two runways. Its runways point east and west, so walls line up with the axes.
+  function airport(f) {
+    const E = f.elev, cx = f.x, cz = f.z + (f.lo + f.hi) / 2, m = lam({ vertexColors: true, flatShading: true });
+    const pave = (x, z, w, l, col, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), flatMat({ color: col })); o.position.set(x, E + y, z); o.receiveShadow = true; scene.add(o); };
+    const solid = (x, z, w, l, h) => blocks.push([x - w / 2, x + w / 2, z - l / 2, z + l / 2, E + h]);
+    const TAR = '#5b5e62', CON = '#a3a6a4', YEL = '#e3b72c', parts = [], put = (w, h, l, x, y, z, col, hard) => { parts.push([box(w, h, l, x - cx, y + h / 2, z - cz), col]); if (hard !== 0) solid(x, z, w, l, y + h); };
+    pave(cx, cz, 1500, 560, CON, .03);
+    for (const s of [-1, 1]) {
+      const tz = cz + s * 325, edge = cz + s * 450; pave(cx, tz, 3000, 26, TAR, .045);
+      for (const x of [-1487, -900, -300, 300, 900, 1487]) { pave(cx + x, (tz + edge) / 2, 26, 125, TAR, .04); pave(cx + x, cz + s * 372, .7, 90, YEL, .07); pave(cx + x, cz + s * 418, 26, 1.4, YEL, .07); }
+      for (const x of [-560, 0, 560]) pave(cx + x, cz + s * 300, 30, 60, TAR, .042);
+      pave(cx, tz, 3000, .7, YEL, .07);
+      for (let x = -1480; x <= 1480; x += 80) for (const e of [-15, 15]) lamps.push([cx + x, E + .5, tz + e, '#4a7dff']);
+    }
+    // Terminal: a long glass hall under a wave of a roof, with four piers
+    const G = '#8fb7c6', W = '#eef0ee', D = '#39464c';
+    put(520, 17, 58, cx, 0, cz, G); put(530, 1.2, 66, cx, 8, cz, W, 0);
+    for (let i = 0; i < 13; i++) parts.push([new THREE.CylinderGeometry(24, 24, 74, 14, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, .42).rotateX(-Math.PI / 2).translate(-240 + i * 40, 16, 0), W]);
+    const jets = [], small = [];
+    for (const px of [-190, 190]) for (const s of [-1, 1]) {
+      const z0 = cz + s * 29, z1 = cz + s * 215; put(17, 9, Math.abs(z1 - z0), cx + px, 2, (z0 + z1) / 2, G); put(20, 1, Math.abs(z1 - z0) + 6, cx + px, 11, (z0 + z1) / 2, W, 0); put(26, 10, 26, cx + px, 2, z1, W);
+      for (const side of [-1, 1]) for (const d of [92, 168]) { // gates: the jet's nose faces the pier
+        const jx = cx + px + side * 52, jz = cz + s * d; jets.push([M4(jx, E, jz, side * Math.PI / 2), C(['#c8321f', '#17607a', '#e08a1e', '#2b4a9a', '#3b8a4a'][jets.length % 5])]);
+        solid(jx, jz, 60, 9, 9); solid(jx, jz, 16, 54, 6.5); solid(jx + side * 25, jz, 9, 18, 17);
+        put(17, 3, 3, cx + px + side * 16, 4.4, jz - 5, D, 0); put(1.4, 4.4, 1.4, cx + px + side * 22, 0, jz - 5, D, 0);
+      }
+    }
+    // Control tower
+    const twr = [cx + 330, cz]; put(34, 9, 34, ...[twr[0], 0, twr[1]], W); parts.push([new THREE.CylinderGeometry(4.6, 6.5, 58, 14).translate(330, 29, 0), W], [new THREE.CylinderGeometry(11, 7, 6, 14).translate(330, 60, 0), D], [new THREE.CylinderGeometry(12, 11, 5.5, 14).translate(330, 65.7, 0), '#14262e'], [new THREE.CylinderGeometry(9, 12.6, 1.6, 14).translate(330, 69.2, 0), '#c9372c'], [new THREE.CylinderGeometry(.25, .25, 12, 6).translate(330, 76, 0), D]);
+    obstacles.push([...twr, 11, E + 71]); lamps.push([twr[0], E + 83, twr[1], '#ff3b30', 2]);
+    // Maintenance hangars and cargo sheds to the west, car park and hotels to the east
+    for (const z of [-170, -40]) { put(120, 26, 90, cx - 620, 0, cz + z, '#c4cacb'); put(.6, 20, 74, cx - 559.6, 0, cz + z, '#47545b', 0); put(124, 2, 94, cx - 620, 26, cz + z, '#c9372c', 0); small.push(M4(cx - 500, E + 2.36, cz + z, -Math.PI / 2)); solid(cx - 500, cz + z, 24, 26, 8); }
+    for (let i = 0; i < 3; i++) put(74, 13, 60, cx - 640 + i * 92, 0, cz + 170, ['#d8c9a4', '#a9b7bb', '#c98f5a'][i]);
+    for (const [x, z, h] of [[470, -150, 46], [540, -120, 34], [470, 160, 40]]) { put(34, h, 24, cx + x, 0, cz + z, '#d5dde0'); put(36, 1.6, 26, cx + x, h, cz + z, D, 0); }
+    pave(cx + 560, cz + 20, 150, 170, TAR, .045); const cars = [];
+    for (let r = 0; r < 9; r++) for (let i = 0; i < 24; i++) if (rnd() < .72) cars.push([M4(cx + 494 + i * 5.7, E, cz - 52 + r * 18, 0), C(['#d9dcd8', '#8d9294', '#20282b', '#b03326', '#2a5f94', '#e8e4da'][rnd() * 6 | 0])]);
+    for (let i = 0; i < 4; i++) { parts.push([new THREE.CylinderGeometry(13, 13, 14, 18).translate(-690 + i * 34, 7, 236 - 480), W]); obstacles.push([cx - 690 + i * 34, cz - 244, 13, E + 14]); }
+    instances(merge(parts), glowMat, [[M4(cx, E, cz)]]);
+    instances(merge([[box(1.9, .8, 4.4, 0, .7, 0), '#ffffff'], [box(1.6, .7, 2.3, 0, 1.4, .2), '#5a6a70']]), m, cars, false);
+
+    // Wide-body jets at the gates: white, with the airline's colour on the tail and engines
+    const lay = g => g.rotateX(Math.PI / 2), shape = (pts, d) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2);
+    const fus = new THREE.LatheGeometry([[0, -30], [1.1, -29.4], [2.1, -28], [2.8, -25.5], [3, -22], [3, 14], [2.4, 21], [1.3, 27], [.4, 31], [0, 31.3]].map(p => new THREE.Vector2(...p)), 16).rotateX(Math.PI / 2).translate(0, 5.6, 0), legs = [];
+    for (const [x, z] of [[0, -23], [-3.4, 3], [3.4, 3]]) legs.push([new THREE.CylinderGeometry(.9, .9, 1.6, 10).rotateZ(Math.PI / 2).translate(x, .9, z), '#1c2428'], [box(.5, 3, .5, x, 2.4, z), '#8d9294']);
+    const body = merge([[fus, '#f3f5f4'], [lay(shape([[0, -7], [28, 9], [28, 11.5], [9, 6.5], [0, 6.5], [-9, 6.5], [-28, 11.5], [-28, 9]], .7)).translate(0, 4.6, 0), '#d5dadb'], [lay(shape([[0, 21], [10, 27], [10, 29], [0, 28], [-10, 29], [-10, 27]], .4)).translate(0, 6.6, 0), '#d5dadb'], [box(6.06, .55, 40, 0, 6.6, -3), '#2a3a42'], [box(3.4, .9, 1.4, 0, 7.4, -27.2), '#14262e'], ...legs]);
+    const livery = merge([[shape([[19, 8], [27, 17.5], [30.5, 17.5], [29, 7]], .5).rotateY(-Math.PI / 2), '#ffffff'], ...[-1, 1].map(s => [new THREE.CylinderGeometry(1.7, 1.4, 5.4, 14).rotateX(-Math.PI / 2).translate(s * 9.6, 3, -3.6), '#ffffff'])]);
+    instances(body, m, jets.map(([t]) => [t])); instances(livery, m, jets);
+    const turbo = Models.make('airliner').body; for (const t of small) { const o = turbo.clone(); o.applyMatrix4(t); scene.add(o); }
+  }
+
   for (const f of fields) {
     const ry = -f.hdg * Math.PI / 180, at = (al, ac) => [f.x + f.dx * al + f.rx * ac, f.z + f.dz * al + f.rz * ac];
+    if (f.water) { waterLane(f, at, ry); continue; }
     const slab = (al, ac, w, l, mat, y) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), mat), [x, z] = at(al, ac);
       m.position.set(x, f.elev + y, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m);
     };
     slab(0, 0, f.wid + 26, f.len + 60, flatMat({ color: '#7c9a4a' }), .02);
     const tar = flatMat({ color: '#63666a' });
-    slab(-f.len * .12, 78, 62, 190, tar, .04); slab(-f.len * .12, 33, 40, 14, tar, .04);
+    if (!f.big) { slab(-f.len * .12, 78, 62, 190, tar, .04); slab(-f.len * .12, 33, 40, 14, tar, .04); }
     slab(0, 0, f.wid, f.len, flatMat({ map: runwayTexture(f) }), .06);
 
+    if (!f.big) {
     const hangar = merge([[new THREE.CylinderGeometry(12, 12, 26, 14, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(0, 0, 0), '#b9c0c2'], [box(18, 8, .4, 0, 4, 13), '#c9372c'], [box(18, 8, .4, 0, 4, -13), '#47545b']]);
     const hs = [];
     for (const [i, al] of [-75, -38].entries()) { const [x, z] = at(-f.len * .12 + al, 132); hs.push([M4(x, height(x, z) - .4, z, ry - Math.PI / 2)]); obstacles.push([x, z, 12, height(x, z) + 11]); }
@@ -277,6 +343,7 @@ const Scene3 = (() => {
     const [tx, tz] = at(-f.len * .12 + 60, 126);
     instances(merge([[box(8, 6, 14, 0, 3, 6), '#efe6d2'], [box(6, 16, 6, 0, 8, 0), '#efe6d2'], [box(8.4, 3.4, 8.4, 0, 17.6, 0), '#1f3540'], [box(9.4, .7, 9.4, 0, 19.6, 0), '#c9372c']]), lam({ vertexColors: true, flatShading: true }), [[M4(tx, height(tx, tz) - .3, tz, ry)]]);
     obstacles.push([tx, tz, 5, height(tx, tz) + 20]);
+    }
 
     const [sx, sz] = at(-f.len / 2 + 120, 34);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.12, .15, 7, 6), lam({ color: '#eeeeee' })); pole.position.set(sx, f.elev + 3.5, sz); scene.add(pole);
@@ -288,6 +355,8 @@ const Scene3 = (() => {
     for (let i = 1; i < 9; i++) { const [x, z] = at(-f.len / 2 - i * 45, 0); lamps.push([x, Math.max(height(x, z), 0) + 1, z, '#ffffff']); }
     for (let i = 0; i < 4; i++) { const [x, z] = at(-f.len / 2 + 190, -f.wid / 2 - 12 - i * 10); papis.push({ i: lamps.length, x, z, y: f.elev + 1, a: [3.7, 3.25, 2.75, 2.3][i] }); lamps.push([x, f.elev + 1, z, '#ffffff', 1.5]); }
   }
+
+  airport(fields.find(f => f.big));
 
   // Light points: small by day, glowing at night.
   const lampGeo = new THREE.BufferGeometry(), lampCol = [];
@@ -389,6 +458,20 @@ const Scene3 = (() => {
   function poseFoe(f, dt) { foe.visible = !f.crashed; foe.position.set(...f.p); foe.quaternion.set(...f.q); foeModel.pose(f, dt, U.time.value + .6, false); }
   const TN = 90, shotM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), TN), hand = new THREE.Object3D(), tint = [new THREE.Color('#ffe27a'), new THREE.Color('#ff5a3c')];
   shotM.frustumCulled = false; shotM.count = 0; for (let i = 0; i < TN; i++) shotM.setColorAt(i, tint[0]); scene.add(shotM);
+  // Other players' aircraft: one model each, kept for reuse
+  const crowd = new Map(), spare = {}; const COATS = ['#ffffff', '#9fd0ff', '#ffd08a', '#b7f0a8', '#ffb0d0', '#d2b8ff'];
+  function others(list, dt) {
+    for (const [id, o] of crowd) if (!list.some(p => p.id === id && p.craft === o.craft)) { scene.remove(o.g); (spare[o.craft] ||= []).push(o); crowd.delete(id); }
+    for (const p of list) {
+      let o = crowd.get(p.id);
+      if (!o) {
+        o = spare[p.craft]?.pop(); if (!o) { const m = Models.make(p.craft); o = { craft: p.craft, m, g: new THREE.Group(), mats: [] }; const seen = new Map(); m.group.traverse(x => { if (x.material?.vertexColors) { if (!seen.has(x.material)) { const c = x.material.clone(); seen.set(x.material, c); o.mats.push(c); } x.material = seen.get(x.material); } }); o.g.add(m.group); dress(o.g); }
+        let n = 0; for (const c of p.id) n = (n * 31 + c.charCodeAt(0)) >>> 0; for (const c of o.mats) c.color.set(COATS[n % COATS.length]); scene.add(o.g); crowd.set(p.id, o); // each player keeps the same tint
+      }
+      o.g.visible = !p.crashed || p.crashed === 'hard'; o.g.position.set(...p.p); o.g.quaternion.set(...p.q); o.m.pose(p, dt, U.time.value + n0(p.id), false);
+    }
+  }
+  const n0 = id => id.charCodeAt(0) % 12 / 10;
   function tracers(list, eye) {
     shotM.count = Math.min(list.length, TN);
     for (let i = 0; i < shotM.count; i++) { const b = list[i], d = eye ? Math.hypot(b.p[0] - eye.x, b.p[1] - eye.y, b.p[2] - eye.z) : 0, w = Math.max(.12, d * .0011); hand.position.set(...b.p); hand.lookAt(b.p[0] + b.v[0], b.p[1] + b.v[1], b.p[2] + b.v[2]); hand.scale.set(w, w, 13); hand.updateMatrix(); shotM.setMatrixAt(i, hand.matrix); shotM.setColorAt(i, tint[b.mine ? 0 : 1]); }
@@ -398,7 +481,7 @@ const Scene3 = (() => {
   // Aircraft parked on the aprons
   (() => {
     const src = Models.make('trainer').body;
-    for (const [i, f] of fields.entries()) for (let k = 0; k < (i ? 1 : 3); k++) {
+    for (const [i, f] of fields.entries()) if (!f.big && !f.water) for (let k = 0; k < (i ? 1 : 3); k++) {
       const al = -f.len * .12 + 60 - k * 16, ac = 92, o = src.clone();
       o.position.set(f.x + f.dx * al + f.rx * ac, f.elev + 1.28, f.z + f.dz * al + f.rz * ac); o.rotation.y = -f.hdg * Math.PI / 180 + Math.PI / 2;
       o.traverse(m => { if (m.isMesh) m.castShadow = true; }); scene.add(o); obstacles.push([o.position.x, o.position.z, 3.5, f.elev + 3]);
@@ -456,5 +539,5 @@ const Scene3 = (() => {
     stepParts(dt);
   }
   function resize(h, px) { lampPx.value = px; pMat.uniforms.h.value = h * px; }
-  return { scene, plane, setCraft, setFoe, poseFoe, tracers, init, setLook, update, resize, puff, setRings, rings, U };
+  return { scene, plane, setCraft, setFoe, poseFoe, others, tracers, init, setLook, update, resize, puff, setRings, rings, U };
 })();

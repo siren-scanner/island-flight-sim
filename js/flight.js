@@ -73,6 +73,10 @@ const Flight = (() => {
     s.flapPos += clamp(s.flap - s.flapPos, -dt * .7, dt * .7);
     const fl = s.flapPos / 3;
     // The wheels fold away by themselves with speed and come back as you slow down
+    if (K.floats) { // seaplane wheels: out over land, away over open water
+      const near = q => env.height(p[0] + v[0] * q, p[2] + v[2] * q) > -2.5;
+      s.gearDown = !s.keepUp && (near(0) || near(2.5) || near(5)); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1);
+    }
     if (K.vGear && !s.keepUp) { s.gearDown = s.ground || V < K.vGear * (s.gear > .5 ? 1.12 : 1); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1); }
     s.air += clamp((s.ground ? 0 : inp.brake) - s.air, -dt * 2, dt * 2);
     // Control gains are set for the trainer at cruise; keep other aircraft feeling the same whatever their size and speed
@@ -84,7 +88,7 @@ const Flight = (() => {
 
     // Pilot or assistance to control surfaces
     const fly = K.fbw && !s.ground ? computer(s, inp, dt, env, K, { sky: [rt[1], up[1], -f[1]], V, Vd, Q, al, be, pr, qr, rr }) : null;
-    const vg = Math.hypot(v[0], v[2]); let e, a, r = inp.r, nose = inp.steer * Math.min(.5, 7 / (vg * vg + 1));
+    const vg = Math.hypot(v[0], v[2]); let e, a, r = inp.r, nose = inp.steer * Math.min(.5, 7 / (vg * vg + 1)), turn = inp.steer * Math.min(.4, .12 + vg * .06, 5 / Math.max(vg, 1));
     if (fly) { a = fly.a; e = fly.e; r = fly.r; if (vg > 8) s.line = Math.atan2(v[0], -v[2]); s.bias = 0; } else if (env.assist) {
       if (s.ground) {
         a = inp.x * .3 - ga * (3 * s.bank + pr); e = inp.y - (K.sched ? 6 * Math.max(0, s.pitch - .2) : 0); s.hold = 0; // wings level while rolling
@@ -92,6 +96,7 @@ const Flight = (() => {
         let want = inp.steer * Math.min(.45, vg * .2, 5 / Math.max(vg, 1));
         if (Math.abs(inp.steer) > .05) s.line = s.hdg;
         else { const d = s.line - s.hdg; want = clamp(1.6 * Math.atan2(Math.sin(d), Math.cos(d)), -.2, .2) * Math.min(1, vg / 3); }
+        turn = s.water && Math.abs(inp.steer) > .05 ? turn : want;
         nose = vg > .5 ? clamp(want * Math.abs(K.base) / vg + .5 * (want - rr), -.5, .5) : 0; r = clamp(gr * (5 * (want - rr) + want * 2), -1, 1);
         s.bias = e * .3;
       } else {
@@ -129,7 +134,7 @@ const Flight = (() => {
     const raw = K.lift[0] + K.lift[1] * al + fl * K.lift[2], cla = K.top ? K.top * Math.tanh(raw / K.top) : raw, sa = Math.sin(al), ca = Math.cos(al);
     const dump = K.stop && s.ground && inp.brake > .5 && s.thr < .1 ? 1 : 0;
     const CL = (cla * (1 - st) + 1.7 * sa * ca * st) * (1 - .7 * dump);
-    const CD = (K.drag[0] + K.drag[1] * ge * cla * cla) * (1 - st) + (.05 + 1.8 * sa * sa) * st + fl * K.drag[2] + (K.vGear ? s.gear : 0) * K.drag[3] + s.air * K.drag[4] + Math.abs(be) * .12 + (K.wave || 0) * clamp((V / SOUND - .92) / .16, 0, 1);
+    const CD = (K.drag[0] + K.drag[1] * ge * cla * cla) * (1 - st) + (.05 + 1.8 * sa * sa) * st + fl * K.drag[2] + (K.vGear || K.floats ? s.gear : 0) * K.drag[3] + s.air * K.drag[4] + Math.abs(be) * .12 + (K.wave || 0) * clamp((V / SOUND - .92) / .16, 0, 1);
     const F = [0, 0, 0], T = [0, 0, 0];
     const planted = s.ground ? Math.min(1, vg / 8) : 1; // standing tyres resist a side wind; its push builds with speed
     if (V > .5) {
@@ -175,6 +180,24 @@ const Flight = (() => {
       for (let i = 0; i < 3; i++) t[i] += grip[i];
       for (let i = 0; i < 3; i++) { W[i] += fw[i]; T[i] += t[i]; }
     }
+    // Floats: buoyancy, skimming lift at speed, and drag that is worst at the hump just before it skims
+    let wet = 0; s.water = false;
+    if (K.floats && p[1] < K.wl + 3) for (const fp of K.floats) {
+      const o = rot(q, fp.p), x = p[0] + o[0], z = p[2] + o[2], deep = -(p[1] + o[1]);
+      if (deep <= 0 || env.height(x, z) > 0) continue;
+      const wv = rot(q, cross(w, fp.p)).map((n, i) => n + v[i]);
+      if (!was && !s.ground && !s.touch) s.touch = { vs: v[1], x: p[0], z: p[2], v: V, bank: s.bank, runway: env.runway(x, z) };
+      if (!was && wv[1] < -6.5) { s.crashed = 'hard'; return; }
+      s.ground = s.water = true;
+      const quick = vg / K.vr, nrm = clamp(fp.k * Math.min(deep, 1.6) * (1 + (fp.step ? 7 * quick * quick : 0)) - fp.c * (1 + (fp.step ? 1.2 * quick : 0)) * wv[1], 0, M * 25); wet += nrm;
+      let hx = f[0], hz = f[2]; const hn = Math.hypot(hx, hz) || 1; hx /= hn; hz /= hn;
+      const lon = wv[0] * hx + wv[2] * hz, lat = -wv[0] * hz + wv[2] * hx, hump = (quick - .38) / .24;
+      const fl_ = -(.05 + .11 * Math.exp(-hump * hump) + inp.brake * .16) * nrm * clamp(lon / 1.2, -1, 1), fs = -.7 * nrm * clamp(lat / 2.5, -1, 1);
+      const fw = [hx * fl_ - hz * fs, nrm, hz * fl_ + hx * fs], t = cross(fp.p, inv(q, [0, nrm, 0])), grip = cross([fp.p[0] * .3, fp.p[1] * .3, fp.p[2]], inv(q, [fw[0], 0, fw[2]]));
+      for (let i = 0; i < 3; i++) { W[i] += fw[i]; T[i] += t[i] + grip[i]; }
+    }
+    if (wet) T[1] -= I[1] * clamp(2.5 * (turn - rr), -1, 1) * Math.min(wet / (M * 9.81), 1); // water rudders
+
     const tl = rot(q, K.tail), tp = env.height(p[0] + tl[0], p[2] + tl[2]) - p[1] - tl[1];
     if (tp > 0 && tp < .8) {
       const fw = [0, (tp * 40000 - 2500 * (v[1] + rot(q, cross(w, K.tail))[1])) * M / 1100, 0], t = cross(K.tail, inv(q, fw));
@@ -196,7 +219,7 @@ const Flight = (() => {
     s.ias = V; s.alpha = al; s.beta = be; s.vs = v[1]; s.agl = p[1] - K.h - Math.max(0, env.height(p[0], p[2]));
     s.stall = !s.ground && V > 5 && (!K.top || V < 38) && al > K.aS - .035 - fl * .03; s.mach = V / SOUND;
 
-    if (p[1] < 1.2 && env.height(p[0], p[2]) < 0) { s.crashed = 'water'; return; }
+    if (K.floats ? K.hull.some(h => { const o = rot(q, h); return p[1] + o[1] < -.25 && env.height(p[0] + o[0], p[2] + o[2]) < 0; }) : p[1] < 1.2 && env.height(p[0], p[2]) < 0) { s.crashed = 'water'; return; }
     for (const h of K.hull) {
       const o = rot(q, h), x = p[0] + o[0], y = p[1] + o[1], z = p[2] + o[2];
       if (env.height(x, z) > y) { s.crashed = 'ground'; return; }
