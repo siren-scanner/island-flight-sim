@@ -64,17 +64,17 @@ const Net = (() => {
 
   // Put my aircraft in the room, to be taken out by the server if I vanish
   function enter() {
-    const r = room, mine = db.ref(`planes/${r.code}/${uid}`), card = { n: r.n, c: r.c, m: r.m, o: r.o, k: r.k, s: sent || '0' };
+    const r = room, mine = db.ref(`planes/${r.code}/${uid}`), card = { n: r.n, c: r.c, m: r.m, o: r.o, k: r.k, p: r.slot, s: sent || '0' };
     mine.onDisconnect().remove(); db.ref(`hits/${r.code}/${uid}`).onDisconnect().remove();
-    if (r.o) { const o = db.ref(`open/${r.code}/${uid}`); o.onDisconnect().remove(); o.set({ n: r.n, m: r.m }).catch(() => { }); }
+    if (r.o) { const o = db.ref('open/' + uid); o.onDisconnect().remove(); const put = mine.set(card); o.set({ r: r.code, n: r.n, m: r.m }).catch(() => { }); return put; } // the rules want the aircraft there first
     return mine.set(card);
   }
   async function join(code, me, make) { // make: { o: open room?, m: 'fly' or 'fight' } to start a new one
     await start(); leave(); code = String(code).toUpperCase(); if (!CODE.test(code)) throw new Error('code');
     const there = Object.entries((await within(db.ref('planes/' + code).get(), 12)).val() || {}).filter(([id]) => id !== uid), first = there[0]?.[1];
     if (!make && !first) throw new Error('gone'); if (there.length >= MOST) throw new Error('full');
-    const o = first ? !!first.o : make.o;
-    room = { code, o, m: first ? first.m === 'fight' ? 'fight' : 'fly' : make.m, n: o ? polite(me.n) : me.n, c: me.c, k: 0, slot: there.length }; peers.clear(); sent = ''; sentAt = 0;
+    const o = first ? !!first.o : make.o, used = new Set(there.map(([, x]) => x.p)); let slot = 0; while (used.has(slot)) slot++; // the lowest free place in the line
+    room = { code, o, m: first ? first.m === 'fight' ? 'fight' : 'fly' : make.m, n: o ? polite(me.n) : me.n, c: me.c, k: 0, slot }; peers.clear(); sent = ''; sentAt = 0;
     const r = room, planes = db.ref('planes/' + code), hits = db.ref(`hits/${code}/${uid}`);
     try { await within(enter(), 12); } catch (e) { if (room === r) leave(); throw e; }
     if (room !== r) throw new Error('left');
@@ -87,7 +87,7 @@ const Net = (() => {
   }
   function leave() {
     if (!room) return; const r = room; room = null; r.stop?.(); peers.clear();
-    for (const path of ['planes', 'open', 'hits']) { const x = db.ref(`${path}/${r.code}/${uid}`); if (path === 'open' && !r.o) continue; x.remove().catch(() => { }); x.onDisconnect().cancel(); }
+    for (const path of [`planes/${r.code}/${uid}`, `hits/${r.code}/${uid}`, ...r.o ? ['open/' + uid] : []]) { const x = db.ref(path); x.remove().catch(() => { }); x.onDisconnect().cancel(); }
   }
   const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(5)), n => LETTERS[n % LETTERS.length]).join('');
   // Send my aircraft: eight times a second in company, once every two seconds alone
@@ -100,13 +100,13 @@ const Net = (() => {
 
   // Open rooms, as [{ code, m, names }], every time the list changes
   async function watch(fn) {
-    await start(); unwatch(); openRef = db.ref('open').limitToFirst(40);
-    openRef.on('value', v => fn(Object.entries(v.val() || {}).filter(([c]) => CODE.test(c)).map(([code, who]) => { const l = Object.values(who || {}); return { code, m: l[0]?.m === 'fight' ? 'fight' : 'fly', names: l.map(p => polite(p?.n)), full: l.length >= MOST }; })), () => fn(null));
+    await start(); unwatch(); openRef = db.ref('open').limitToFirst(100);
+    openRef.on('value', v => { const rooms = {}; for (const x of Object.values(v.val() || {})) if (CODE.test(x?.r)) (rooms[x.r] ||= []).push(x); fn(Object.entries(rooms).map(([code, l]) => { return { code, m: l[0]?.m === 'fight' ? 'fight' : 'fly', names: l.map(p => polite(p?.n)), full: l.length >= MOST }; })); }, () => fn(null));
   }
   function unwatch() { openRef?.off(); openRef = null; }
 
   // ---------- online scoreboard ----------
-  async function publish(id, rec) { if (!ready || !id || !rec) return; await start(); const s = {}; for (const [k, e] of Object.entries(rec.s)) s[k.replace('.', '-')] = e; await db.ref(`scores/${uid}_${id}`).set({ n: polite(rec.n), at: firebase.database.ServerValue.TIMESTAMP, s }); }
+  async function publish(id, rec) { if (!ready || !id || !rec || !Object.keys(rec.s).length) return; await start(); const s = {}; for (const [k, e] of Object.entries(rec.s)) s[k.replace('.', '-')] = e; await db.ref(`scores/${uid}_${id}`).set({ n: polite(rec.n), at: firebase.database.ServerValue.TIMESTAMP, s }); }
   async function board() { await start(); const all = (await within(db.ref('scores').orderByChild('at').limitToLast(200).get(), 12)).val() || {}; return Object.entries(all).map(([key, r]) => ({ id: key, me: key.startsWith(uid + '_'), n: polite(r?.n), s: Object.fromEntries(Object.entries(r?.s || {}).map(([k, e]) => [k.replace('-', '.'), e])) })); }
 
   return { ready, MOST, on, peers, pack, unpack, feed, sample, polite, join, leave, newCode, send, hit: (to, d) => post(to, clamp(Math.round(d * 10) / 10, .1, 25)), down: to => post(to, 0), craft, watch, unwatch, publish, board, now, get room() { return room; }, get online() { return wasOn; }, valid: c => CODE.test(c) };

@@ -465,7 +465,8 @@ const Scene3 = (() => {
     for (const p of list) {
       let o = crowd.get(p.id);
       if (!o) {
-        o = spare[p.craft]?.pop(); if (!o) { const m = Models.make(p.craft); o = { craft: p.craft, m, g: new THREE.Group(), mats: [] }; const seen = new Map(); m.group.traverse(x => { if (x.material?.vertexColors) { if (!seen.has(x.material)) { const c = x.material.clone(); seen.set(x.material, c); o.mats.push(c); } x.material = seen.get(x.material); } }); o.g.add(m.group); dress(o.g); }
+        o = spare[p.craft]?.pop(); if (!o) { const m = Models.make(p.craft); o = { craft: p.craft, m, g: new THREE.Group(), mats: [] }; const seen = new Map(); m.group.traverse(x => { if (x.material?.vertexColors) { if (!seen.has(x.material)) { const c = x.material.clone(); seen.set(x.material, c); o.mats.push(c); } x.material = seen.get(x.material); } }); o.g.add(m.group); }
+        dress(o.g); // the sky may have changed since this one was last used
         let n = 0; for (const c of p.id) n = (n * 31 + c.charCodeAt(0)) >>> 0; for (const c of o.mats) c.color.set(COATS[n % COATS.length]); scene.add(o.g); crowd.set(p.id, o); // each player keeps the same tint
       }
       o.g.visible = !p.crashed || p.crashed === 'hard'; o.g.position.set(...p.p); o.g.quaternion.set(...p.q); o.m.pose(p, dt, U.time.value + n0(p.id), false);

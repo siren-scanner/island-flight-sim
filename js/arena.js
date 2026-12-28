@@ -28,7 +28,7 @@ const Arena = (() => {
     return ev;
   }
   // Damage arriving from another player. Returns true when it finishes me off.
-  function hurt(A, id, d) { if (A.safe > 0 || A.hp <= 0) return false; A.hp = Math.max(0, A.hp - d); if (A.hp < .5) { A.hp = 0; A.lost++; A.by = id; return true; } return false; }
+  function hurt(A, id, d) { if (A.safe > 0 || A.hp <= 0) return false; A.hp = Math.max(0, A.hp - d); A.by = id; if (A.hp < .5) { A.hp = 0; A.lost++; return true; } return false; }
   // A place to start: on a ring round the middle of the bay, facing in
   function spot(i, high) { const a = i * 2.4 + Math.random() * .6, r = 1900; return { x: 700 + Math.sin(a) * r, y: high + 700 + (i % 3) * 60, z: 3300 - Math.cos(a) * r, hdg: (a * 57.2958 + 180) % 360 }; }
   return { create, step, hurt, spot };

@@ -102,7 +102,7 @@ const Flight = (() => {
       } else {
         s.line = vg > 8 ? Math.atan2(v[0], -v[2]) : s.hdg;
         const path = Math.asin(clamp(v[1] / Vd, -1, 1)); // hands off, hold the flight path
-        const wantBank = inp.x * hand.bank;
+        const wantBank = inp.x * hand.bank * clamp(1 - (al - hand.al) * 6, .4, 1); // too slow to hold this turn: ease it off
         const wantP = clamp(2.4 * (wantBank - s.bank), -hand.p, hand.p);
         a = rollFor(wantP);
         if (V < hand.slow * (1 - fl * .1) && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12); // ease the nose down before the speed runs out
@@ -112,7 +112,9 @@ const Flight = (() => {
           rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .5;
         } else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q);
         const cb = Math.cos(s.bank), wantQ = (rate + rr * Math.sin(s.bank)) / (Math.abs(cb) < .3 ? .3 * Math.sign(cb || 1) : cb);
-        const err = wantQ - qr;
+        // Never ask for more than the wing has left: qHold is the pitch rate that keeps the present angle
+        const qHold = (Q * S * (K.lift[0] + K.lift[1] * al + fl * K.lift[2]) / M - G * up[1]) / Vd;
+        const err = Math.min(wantQ, qHold + 3 * (hand.al - al)) - qr;
         s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.8, .8);
         e = trimE + s.bias + err * 1.4 * ge_;
         if (al > hand.al) { e -= (K.sched ? ge_ * 2 : 1) * ((al - hand.al) * 5 + Math.max(0, qr) * 1.5); s.bias = Math.min(s.bias, .55); }

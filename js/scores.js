@@ -30,14 +30,19 @@ const Scores = (() => {
     const n = cleanName(name); if (!n) return false;
     const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join(''), first = !data.mine.length;
     data.board[id] = { n, s: {} }; data.mine.push(id); data.me = id;
-    if (first) for (const c of crafts) { // the first pilot keeps the bests already set in this browser
-      const end = c === 'trainer' ? '' : '.' + c, r = get('best' + end); if (r) put('rings', c, r, '');
-      for (const ev of ['land', 'circuit']) for (const f of ['maren', 'stonehook', 'lantern']) { const v = get(ev + '.' + f + end); if (v) put(ev, c, v, f); }
-      for (const l of ['easy', 'medium', 'hard', 'ace']) { const v = get('dog.' + l + end); if (v) put('dog', c, v, l); }
-    }
+    if (first) adopt();
     save(); return true;
   }
+  function adopt() { // the first pilot keeps the bests already set in this browser
+    for (const c of crafts) {
+      const end = c === 'trainer' ? '' : '.' + c, r = get('best' + end); if (r) put('rings', c, r, '');
+      for (const ev of ['land', 'circuit']) for (const f of World.fields.map(f => f.id)) { const v = get(ev + '.' + f + end); if (v) put(ev, c, v, f); }
+      for (const l of ['easy', 'medium', 'hard', 'ace']) { const v = get('dog.' + l + end); if (v) put('dog', c, v, l); }
+    }
+  }
   function put(ev, craft, v, tag) { const s = data.board[data.me]?.s, k = ev + '.' + craft; if (s && better(ev, v, s[k]?.[0])) s[k] = clean({ n: 'x', s: { [k]: [v, tag] } }).s[k] || s[k]; }
+
+  if (data.mine.length === 1) { adopt(); save(); } // picks up airfields that an earlier version missed
 
   const enc = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const dec = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));

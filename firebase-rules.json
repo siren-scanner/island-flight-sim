@@ -11,21 +11,21 @@
           "m": { ".validate": "newData.val() === 'fly' || newData.val() === 'fight'" },
           "o": { ".validate": "newData.isBoolean()" },
           "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1000" },
+          "p": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 20" },
           "s": { ".validate": "newData.isString() && newData.val().length <= 200" },
           "$other": { ".validate": false }
         }
       }
     },
     "open": {
-      ".read": "auth != null",
-      "$room": {
-        "$uid": {
-          ".write": "auth != null && auth.uid === $uid && $room.matches(/^[A-Z2-9]{5}$/)",
-          ".validate": "newData.hasChildren(['n', 'm'])",
-          "n": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
-          "m": { ".validate": "newData.val() === 'fly' || newData.val() === 'fight'" },
-          "$other": { ".validate": false }
-        }
+      ".read": "auth != null && query.limitToFirst <= 100",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['r', 'n', 'm']) && root.child('planes').child(newData.child('r').val()).child($uid).child('o').val() === true",
+        "r": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z2-9]{5}$/)" },
+        "n": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
+        "m": { ".validate": "newData.val() === root.child('planes').child(newData.parent().child('r').val()).child($uid).child('m').val()" },
+        "$other": { ".validate": false }
       }
     },
     "hits": {

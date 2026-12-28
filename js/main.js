@@ -82,10 +82,12 @@
     Scene3.setRings(course, k.gate);
     const back = f.id === 'stonehook' && cfg.mode !== 'land' ? -1 : 1; // depart away from the mountain
     if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.fight || k.air); s.gear = s.gearDown = k.vGear ? 0 : 1; s.keepUp = true; gearWas = s.gearDown; flown = true; Scene3.setFoe(id); }
-    else if (Net.room?.m === 'fight') { const old = lastArena; arena = Arena.create(); if (old?.code === Net.room.code) arena.lost = old.lost; arena.code = Net.room.code; lastArena = arena; let g = 0; for (let i = 0; i < 25; i++) g = Math.max(g, height(700 + (i % 5 - 2) * 950, 3300 + ((i / 5 | 0) - 2) * 950)); const o = Arena.spot(Net.room.slot + spotN++, g); s = make(o.x, o.y, o.z, o.hdg, Dogfight.pace(k), k.fight || k.air); if (k.vGear || k.floats) s.gear = 0; s.gearDown = false; s.keepUp = true; gearWas = false; flown = true; }
+    else if (Net.room?.m === 'fight') { const old = lastArena; arena = Arena.create(); if (old?.code === Net.room.code) { arena.lost = old.lost; if (old.hp === 100) arena.safe = Math.max(0, s.crashed ? 4 : old.safe); else if (old.hp > 0) { arena.lost++; if (old.by) Net.down(old.by); } } // starting again while damaged counts as being shot down
+      arena.code = Net.room.code; lastArena = arena; let g = 0; for (let i = 0; i < 25; i++) g = Math.max(g, height(700 + (i % 5 - 2) * 950, 3300 + ((i / 5 | 0) - 2) * 950)); const o = Arena.spot(Net.room.slot + spotN++, g); s = make(o.x, o.y, o.z, o.hdg, Dogfight.pace(k), k.fight || k.air); if (k.vGear || k.floats) s.gear = 0; s.gearDown = false; s.keepUp = true; gearWas = false; flown = true; }
     else if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
     else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); flown = true; }
-    else if (cfg.start === 'air') { s = make(f.x, Math.max(f.elev, 0) + 330, f.z, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
+    else if (cfg.start === 'air') { const n = cfg.mode === 'multi' && Net.room ? Net.room.slot : 0, d = -back * Math.ceil(n / 2) * 70, c = n ? (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 60 : 0; // in company, a V formation
+      s = make(f.x + f.dx * d + f.rx * c, Math.max(f.elev, 0) + 330, f.z + f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
     else { const n = cfg.mode === 'multi' && Net.room ? Net.room.slot : 0, d = back * (f.len / 2 - 40 - Math.ceil(n / 2) * 45), c = n ? (n % 2 ? 1 : -1) * f.wid * .22 : 0; // in company, line up in a staggered row
       s = make(f.x - f.dx * d + f.rx * c, f.water ? k.wl : f.elev + k.h + .02, f.z - f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); if (f.water) { s.gear = 0; s.gearDown = false; } gearWas = s.gearDown; }
     setThr(s.thr); flapLabel();
@@ -134,7 +136,7 @@
     const pick = (label, list, val, fn) => { const e = el('select', { onchange() { fn(e.value); fill(); } }, ...list.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === val }))); e.setAttribute('aria-label', label); return e; };
     const tab = (t, everyone) => el('button', { type: 'button', textContent: t, className: 'plain' + (!!world === everyone ? ' on' : ''), async onclick() {
       if (!everyone) { world = null; return openScores(); } world = []; openScores(); const e = $('board').previousSibling; e.hidden = false; e.textContent = 'Fetching scores…';
-      try { if (Scores.mine) await Net.publish(Scores.id, Scores.mine); world = await Net.board(); if (e.isConnected) openScores(); } catch { e.textContent = 'Could not reach the online scoreboard. Check your connection.'; }
+      try { await Net.publish(Scores.id, Scores.mine).catch(() => { }); world = await Net.board(); if (e.isConnected) openScores(); } catch { e.textContent = 'Could not reach the online scoreboard. Check your connection.'; }
     } });
     const board = el('ol', { id: 'board' }), empty = el('p', {}), fill = () => {
       const rows = world ? Scores.rank(world, evShown, craftShown) : Scores.table(evShown, craftShown); empty.textContent = rows.length ? '' : 'No scores here yet. Fly this one to set the first.'; empty.hidden = !!rows.length;
@@ -183,6 +185,7 @@
   Net.on.hit = (p, d) => { if (!arena || s.crashed) return; const dead = Arena.hurt(arena, p.id, d); if (arena.safe <= 0) { Sound.burst(240, .2, .9); if (!dead) say(`${p.n} is hitting you. Turn hard.`, 1); } if (dead) { s.crashed = 'shot'; boom(s.p, s.v); Net.down(p.id); } };
   let away; document.addEventListener('visibilitychange', () => { clearTimeout(away); if (document.hidden && Net.room) away = setTimeout(() => { if (Net.room) toMenu(); }, 60000); }); // do not leave an empty aircraft hanging there
   addEventListener('pagehide', () => Net.leave());
+  addEventListener('pageshow', e => { if (e.persisted && ready && state !== 'menu' && cfg.mode === 'multi' && !Net.room) { toMenu(); openRooms('You left the room when you went to another page.'); } });
 
   // Everyone else in the room, as they are drawn this frame
   let crew = [], tagEls = new Map();
@@ -198,7 +201,8 @@
   }
   function tags(w, h) { // names over the other aircraft
     const seen = new Set(); for (const p of crew) {
-      if (p.crashed || p === arena?.target) continue; const v = V(p.p); // the target already has its marker v.y += K().cam * .1 + 4; const d = v.distanceTo(cam.position); v.applyMatrix4(cam.matrixWorldInverse); if (v.z > 0) continue; v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+      if (p.crashed || p === arena?.target) continue; // the target already has its marker
+      const v = V(p.p); v.y += K().cam * .1 + 4; const d = v.distanceTo(cam.position); v.applyMatrix4(cam.matrixWorldInverse); if (v.z > 0) continue; v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
       seen.add(p.id); let e = tagEls.get(p.id); if (!e) { tagEls.set(p.id, e = el('div', { className: 'tag' })); $('view').append(e); }
       const t = `${p.n}  ${d < 950 ? Math.round(d / 50) * 50 + ' m' : (d / 1000).toFixed(1) + ' km'}`; if (e.textContent !== t) e.textContent = t; e.style.transform = `translate(${(v.x + 1) / 2 * w}px,${(1 - v.y) / 2 * h}px) translate(-50%,-100%)`; e.classList.toggle('foe', !!arena);
     }
@@ -224,13 +228,15 @@
     KeyF: () => flap(1), KeyV: () => flap(-1), KeyC: () => nextCam(), KeyM: () => $('bSound').click(), KeyR: again, KeyP: pause, Escape: pause,
     KeyT: () => { s.trim = clamp(s.trim + .02, -.4, .4); }, KeyG: () => { s.trim = clamp(s.trim - .02, -.4, .4); }
   };
+  const inFlight = new Set(); // keys pressed while flying: letting one go must not press a button on a card that has just opened
   addEventListener('keydown', e => {
+    if (!e.repeat) inFlight[state === 'fly' ? 'add' : 'delete'](e.code); else if (state !== 'fly' && inFlight.has(e.code)) return e.preventDefault();
     if (state === 'card' && (e.code === 'Escape' || e.code === 'KeyP') && $('cTitle').textContent === 'Paused') return fly();
     if (state !== 'fly' || e.metaKey || e.ctrlKey) return;
     if (/^Arrow|Space/.test(e.code)) e.preventDefault();
     held.add(e.code); if (!e.repeat || /Key[TG]/.test(e.code)) KEYMAP[e.code]?.();
   });
-  addEventListener('keyup', e => held.delete(e.code));
+  addEventListener('keyup', e => { held.delete(e.code); if (inFlight.delete(e.code) && state !== 'fly') e.preventDefault(); });
   addEventListener('blur', () => { held.clear(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
