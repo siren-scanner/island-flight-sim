@@ -55,7 +55,7 @@ const Dogfight = (() => {
     let floor = -1e9; for (const q of [0, 2, 5, 9]) floor = Math.max(floor, env.height(f.p[0] + f.v[0] * q, f.p[2] + f.v[2] * q)); floor = Math.max(floor, 0) + 130 + P;
     if (f.p[1] < floor + 260 && F.him > 0) wantClimb = Math.max(wantClimb, -.05); if (f.p[1] < floor + 120) wantClimb = Math.max(wantClimb, clamp((floor - f.p[1]) / 120 + .02, -.1, .5)); if (f.p[1] > 2600) wantClimb = Math.min(wantClimb, 0);
 
-    const V = F.speed, bmax = Math.atan(Math.tan(K.hand.bank) * cap), wantBank = clamp(wrap(wantLine - F.line) * 2.6, -bmax, bmax);
+    const V = F.speed, bmax = Math.atan(Math.tan(K.foeBank || K.hand.bank) * cap), wantBank = clamp(wrap(wantLine - F.line) * 2.6, -bmax, bmax);
     F.bank += clamp((wantBank - F.bank) * 3, -K.hand.p, K.hand.p) * dt;
     F.line = wrap(F.line + 9.81 * Math.tan(F.bank) / V * dt);
     const pull = 12 * cap / V, was = F.climb; F.climb += clamp((clamp(wantClimb, -.5, .45) - F.climb) * 1.6, -pull, pull) * dt;

@@ -78,7 +78,7 @@
     course = cfg.mode === 'rings' ? COURSE : cfg.mode === 'circuit' ? circuit(f) : []; hits = swerve = 0; leftTar = false;
     Scene3.setRings(course, k.gate);
     const back = f.id === 'stonehook' && cfg.mode !== 'land' ? -1 : 1; // depart away from the mountain
-    if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.air); s.gear = s.gearDown = k.vGear ? 0 : 1; s.keepUp = true; gearWas = s.gearDown; flown = true; Scene3.setFoe(id); }
+    if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.fight || k.air); s.gear = s.gearDown = k.vGear ? 0 : 1; s.keepUp = true; gearWas = s.gearDown; flown = true; Scene3.setFoe(id); }
     else if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
     else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); flown = true; }
     else if (cfg.start === 'air') { s = make(f.x, Math.max(f.elev, 0) + 330, f.z, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }

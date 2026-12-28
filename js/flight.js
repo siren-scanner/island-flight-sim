@@ -89,16 +89,17 @@ const Flight = (() => {
       a = rollFor(inp.x * 3.4 * clamp(V / 120, .3, 1));
       const err = inp.y * (inp.y > 0 ? Math.min(.75, 9 * G / Vd) : Math.min(.5, 3 * G / Vd)) - qr;
       s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.9, .9); e = trimE + s.bias + err * 1.6 * ge_;
-      if (al > .62) e -= ge_ * 12 * (al - .62 + Math.max(0, qr) * .4);
+      if (al > .95) e -= ge_ * 12 * (al - .95 + Math.max(0, qr) * .4); // the computer lets the nose go past 50 degrees
       r += gr * (2.2 * be - .3 * rr);
     } else { a = inp.x; e = inp.y + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0); }
+    if (K.fbw && !s.ground && s.g > 8) e -= ge_ * (s.g - 8) * 1.6; // g limiter
     a = clamp(a, -1, 1); e = clamp(e, -1, 1); r = clamp(r, -1, 1);
     s.ctl.x = a; s.ctl.y = e; s.ctl.r = r;
 
     // Lift and drag, blending from attached flow to a stalled flat plate
     const st = 1 / (1 + Math.exp(-(Math.abs(al - .03) - K.aS + fl * .03) * 45));
     const agl = p[1] - env.height(p[0], p[2]), ge = agl < B ? clamp(agl / B + .35, .5, 1) : 1;
-    const cla = K.lift[0] + K.lift[1] * al + fl * K.lift[2], sa = Math.sin(al), ca = Math.cos(al);
+    const raw = K.lift[0] + K.lift[1] * al + fl * K.lift[2], cla = K.top ? K.top * Math.tanh(raw / K.top) : raw, sa = Math.sin(al), ca = Math.cos(al);
     const dump = K.stop && s.ground && inp.brake > .5 && s.thr < .1 ? 1 : 0;
     const CL = (cla * (1 - st) + 1.7 * sa * ca * st) * (1 - .7 * dump);
     const CD = (K.drag[0] + K.drag[1] * ge * cla * cla) * (1 - st) + (.05 + 1.8 * sa * sa) * st + fl * K.drag[2] + (K.vGear ? s.gear : 0) * K.drag[3] + s.air * K.drag[4] + Math.abs(be) * .12 + (K.wave || 0) * clamp((V / SOUND - .92) / .16, 0, 1);
@@ -166,7 +167,7 @@ const Flight = (() => {
     const n = Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] /= n;
 
     s.ias = V; s.alpha = al; s.beta = be; s.vs = v[1]; s.agl = p[1] - K.h - Math.max(0, env.height(p[0], p[2]));
-    s.stall = !s.ground && V > 5 && al > K.aS - .035 - fl * .03; s.mach = V / SOUND;
+    s.stall = !s.ground && V > 5 && (!K.top || V < 38) && al > K.aS - .035 - fl * .03; s.mach = V / SOUND;
 
     if (p[1] < 1.2 && env.height(p[0], p[2]) < 0) { s.crashed = 'water'; return; }
     for (const h of K.hull) {
