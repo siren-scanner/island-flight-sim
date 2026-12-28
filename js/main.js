@@ -1,0 +1,375 @@
+// Game flow: menu, input, cameras, coaching, scoring and sound.
+{
+  const $ = id => document.getElementById(id), { clamp, fields, height } = World, KT = 1.944, FT = 3.281;
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('flightsim.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('flightsim.' + k, JSON.stringify(v)); } catch { } } };
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+  // ---------- options ----------
+  const OPTS = [
+    ['craft', 'Aircraft', Object.fromEntries(Object.entries(Craft).map(([k, c]) => [k, c.name]))],
+    ['mode', 'Flight', { free: 'Free flight', rings: 'Ring course', land: 'Landing', circuit: 'Takeoff and landing' }],
+    ['field', 'Airfield', Object.fromEntries(fields.map(f => [f.id, f.name]))],
+    ['start', 'Start', { ground: 'On the runway', air: 'In the air' }],
+    ['look', 'Time of day', { day: 'Day', golden: 'Golden hour', night: 'Night' }],
+    ['wind', 'Wind', { calm: 'Calm', breeze: 'Breezy' }],
+    ['hands', 'Handling', { assist: 'Assisted', direct: 'Direct' }],
+    ['pull', 'To climb', { down: 'Pull stick down', up: 'Push stick up' }]
+  ];
+  const cfg = { craft: 'trainer', mode: 'free', field: 'maren', start: 'ground', look: 'golden', wind: 'calm', hands: 'assist', pull: 'down' };
+  const saved = store.get('cfg', {}); for (const [k, , v] of OPTS) if (saved[k] in v) cfg[k] = saved[k];
+  $('opts').innerHTML = OPTS.map(([k, name, v]) => `<fieldset id="o-${k}"><legend>${name}</legend><div class="seg">${Object.entries(v).map(([id, t]) => `<label><input type="radio" name="${k}" id="${k}-${id}" value="${id}" ${cfg[k] === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`).join('');
+  $('o-craft').insertAdjacentHTML('beforeend', '<p id="about"></p>');
+  const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => cfg.craft === 'trainer' ? k : k + '.' + cfg.craft; // scores are kept per aircraft
+  const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Rudder and nosewheel</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>T G</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
+  const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
+
+  // ---------- layout ----------
+  let touch = matchMedia('(pointer:coarse)').matches;
+  let ready = false, renderer, scale = 1;
+  const cam = new THREE.PerspectiveCamera(60, 1, .5, 70000);
+  function layout() {
+    const b = document.body, tall = innerHeight > innerWidth * 1.05;
+    b.classList.toggle('touch', touch); b.classList.toggle('tall', tall); b.classList.toggle('wide', !tall);
+    $('how').innerHTML = $('o-hands').querySelector(':checked').value === 'direct' ? 'Direct: raw controls. You can loop, roll, stall and spin.' : 'Assisted: let go of the stick and the wings level themselves.';
+    if (!ready) return;
+    const w = $('view').clientWidth, h = $('view').clientHeight, d = Math.min(devicePixelRatio || 1, touch ? 1.75 : 2) * scale;
+    renderer.setPixelRatio(d); renderer.setSize(w, h, false); Scene3.resize(h, d);
+    cam.aspect = w / h; cam.clearViewOffset();
+    if (state === 'menu') { const m = $('menu'), side = m.clientWidth < w * .9; cam.setViewOffset(w, h, side ? -m.clientWidth / 2 : 0, side ? 0 : m.clientHeight / 2, w, h); }
+    cam.updateProjectionMatrix();
+  }
+  const seeTouch = e => { if (e.pointerType === 'touch' && !touch) { touch = true; layout(); } };
+  addEventListener('pointerdown', seeTouch, true);
+  addEventListener('resize', layout);
+  for (const e of ['gesturestart', 'contextmenu', 'dblclick']) addEventListener(e, x => x.preventDefault());
+  document.addEventListener('touchmove', e => { if (!e.target.closest('#menu,#card')) e.preventDefault(); }, { passive: false });
+
+  // ---------- game state ----------
+  let state = 'menu', s, camMode = 0, t = 0, ringAt = 0, clock = 0, flown = false, bounces = 0, endT = 0, coach = 0, lastTouch = null;
+  let wind = [0, 0, 0], look = { yaw: 0, pitch: 0, hold: 0 };
+  const field = () => fields.find(f => f.id === cfg.field) || fields[0];
+  const COURSE = [[700, -2100, 130], [-150, -3700, 120], [-1500, -5100, 150], [-3300, -5100, 140], [-4900, -4100, 110], [-5700, -2600, 60], [-5100, -900, 60], [-3500, 500, 90], [-1700, 1900, 80], [-300, 3400, 70], [1500, 3500, 60], [2900, 1900, 80], [2500, 100, 95]]
+    .map(([x, z, up], i, a) => { const p = a[Math.max(i - 1, 0)], n = a[Math.min(i + 1, a.length - 1)]; return { x, z, y: Math.max(height(x, z), 0) + up, ry: Math.atan2(n[0] - p[0], n[1] - p[1]) }; });
+
+  // Takeoff and landing: gates round the airfield as [along, across, height above it], measured from the runway centre.
+  // Stonehook has a mountain beyond its far end, so there you leave and come back over the low side.
+  function circuit(f) {
+    const L = f.len / 2, k = f.id === 'lantern' ? -1 : 1, z = K().loop; // faster aircraft get a wider circuit
+    const g = f.id === 'stonehook' ? [[-700, 0, 85], [-1700, -400, 140], [-2800, -750, 170], [-3300, -350, 170], [-2300, 0, 135], [-1300, 0, 80]]
+      : [[700, 0, 75], [1250, k * 750, 150], [0, k * 1300, 200], [-1300, k * 1250, 190], [-2000, k * 600, 140], [-1300, 0, 80]];
+    for (const q of g) { q[0] = q[0] * z + Math.sign(q[0]) * L; q[1] *= z; q[2] *= z; }
+    const at = ([a, c]) => [f.x + f.dx * a + f.rx * c, f.z + f.dz * a + f.rz * c];
+    return g.map((q, i) => { const [x, z] = at(q), p = at(g[Math.max(i - 1, 0)]), n = at(g[Math.min(i + 1, 5)]), end = i === 0 || i === 5; return { x, z, y: Math.max(f.elev + q[2], height(x, z) + 60), ry: end ? Math.atan2(f.dx, f.dz) : Math.atan2(n[0] - p[0], n[1] - p[1]) }; });
+  }
+  let course = [], hits = 0, swerve = 0, leftTar = false;
+  const landingScore = (l, f) => { const vs = Math.abs(lastTouch.vs), past = l.along + f.len / 2; return clamp(100 - Math.max(0, vs - .7) * 16 - Math.max(0, Math.abs(l.across) - .8) * 3 - Math.min(Math.abs(past - 190) / 9, 30) - (bounces - 1) * 6, 0, 100); };
+
+  function begin(demo) {
+    const f = field(); t = clock = ringAt = bounces = endT = coach = 0; flown = false; lastTouch = null; look.yaw = look.pitch = 0;
+    acc = 0; camQ = null; flyby = null;
+    const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id);
+    if (demo) { s = make(2500, 330, 2600, -20, Math.min(k.cruise, 105), k.level / 100); wind = [0, 0, 0]; Scene3.setRings([]); return; }
+    // A breeze blows partly across the runway
+    const a = (f.hdg + 55) * Math.PI / 180; wind = cfg.wind === 'breeze' ? [-Math.sin(a) * 5.5, 0, Math.cos(a) * 5.5] : [0, 0, 0];
+    course = cfg.mode === 'rings' ? COURSE : cfg.mode === 'circuit' ? circuit(f) : []; hits = swerve = 0; leftTar = false;
+    Scene3.setRings(course, k.gate);
+    const back = f.id === 'stonehook' && cfg.mode !== 'land' ? -1 : 1; // depart away from the mountain
+    if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
+    else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); flown = true; }
+    else if (cfg.start === 'air') { s = make(f.x, Math.max(f.elev, 0) + 330, f.z, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
+    else { const d = back * (f.len / 2 - 40); s = make(f.x - f.dx * d, f.elev + k.h + .02, f.z - f.dz * d, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); }
+    setThr(s.thr); flapLabel();
+  }
+  function setState(n) {
+    state = n; document.body.classList.toggle('in-menu', n === 'menu'); $('shade').hidden = n !== 'card'; if (n !== 'fly') { hint(''); $('marker').hidden = true; held.clear(); }
+    layout();
+  }
+  function card(title, body, buttons) {
+    setState('card'); $('cTitle').textContent = title; $('cBody').innerHTML = body; $('cBtns').innerHTML = '';
+    buttons.forEach(([label, fn], i) => { const b = document.createElement('button'); b.textContent = label; if (!i) b.className = 'go'; b.onclick = fn; $('cBtns').append(b); if (!i && !touch) b.focus({ preventScroll: true }); });
+  }
+  const fly = () => { setState('fly'); };
+  const again = () => { begin(); fly(); }, toMenu = () => { begin(true); setState('menu'); };
+  const pause = () => { if (state === 'fly') card('Paused', touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
+
+  $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
+  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings'; $('o-start').hidden = cfg.mode !== 'free'; $('about').textContent = K().about; };
+  $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); again(); });
+
+  // ---------- input ----------
+  const held = new Set(), stick = { x: 0, y: 0 }, inp = { x: 0, y: 0, r: 0, steer: 0, brake: 0 }; let brakeBtn = false;
+  const FL = ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps 30°'];
+  const flapLabel = () => { $('bFlap').disabled = !K().lift[2]; $('bFlap').textContent = K().lift[2] ? FL[s.flap] : 'No flaps'; $('bFlap').classList.toggle('on', s.flap > 0); };
+  const flap = d => { if (!K().lift[2]) return; s.flap = d ? clamp(s.flap + d, 0, 3) : (s.flap + 1) % 4; flapLabel(); };
+  function setThr(v) { s.thr = clamp(v, 0, 1); const p = Math.round(s.thr * 100), e = $('thr'); e.querySelector('b').textContent = p; e.setAttribute('aria-valuenow', p); e.querySelector('i').style.top = `calc(${20}px + (100% - 66px) * ${1 - s.thr})`; }
+  const KEYMAP = {
+    KeyF: () => flap(1), KeyV: () => flap(-1), KeyC: () => nextCam(), KeyM: () => $('bSound').click(), KeyR: again, KeyP: pause, Escape: pause,
+    KeyT: () => { s.trim = clamp(s.trim + .02, -.4, .4); }, KeyG: () => { s.trim = clamp(s.trim - .02, -.4, .4); }
+  };
+  addEventListener('keydown', e => {
+    if (state === 'card' && (e.code === 'Escape' || e.code === 'KeyP') && $('cTitle').textContent === 'Paused') return fly();
+    if (state !== 'fly' || e.metaKey || e.ctrlKey) return;
+    if (/^Arrow|Space/.test(e.code)) e.preventDefault();
+    held.add(e.code); if (!e.repeat || /Key[TG]/.test(e.code)) KEYMAP[e.code]?.();
+  });
+  addEventListener('keyup', e => held.delete(e.code));
+  addEventListener('blur', () => { held.clear(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+  function drag(el, down, move, up) {
+    let id = null;
+    el.addEventListener('pointerdown', e => { if (id !== null) return; id = e.pointerId; try { el.setPointerCapture(id); } catch { } down(e); e.preventDefault(); });
+    el.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, e => { if (e.pointerId === id) { id = null; up?.(e); } });
+  }
+  // The stick centres on the first touch, so a thumb never has to look for the middle.
+  let sx = 0, sy = 0; const knob = $('stick').firstElementChild;
+  const moveStick = e => {
+    const R = $('stick').clientWidth * .36; let x = (e.clientX - sx) / R, y = (e.clientY - sy) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    stick.x = x; stick.y = y; knob.style.transform = `translate(${x * R * .8}px,${y * R * .8}px)`;
+  };
+  drag($('stick'), e => { const b = $('stick').getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2, near = Math.hypot(e.clientX - cx, e.clientY - cy) < b.width * .2; sx = near ? e.clientX : cx; sy = near ? e.clientY : cy; moveStick(e); }, moveStick, () => { stick.x = stick.y = 0; knob.style.transform = ''; });
+  const moveThr = e => { const b = $('thr').getBoundingClientRect(); setThr(1 - (e.clientY - b.top - 20) / (b.height - 66)); };
+  drag($('thr'), moveThr, moveThr);
+  let lx = 0, ly = 0, zoom = 1;
+  drag($('gl'), e => { lx = e.clientX; ly = e.clientY; look.hold = 1; }, e => { look.yaw -= (e.clientX - lx) * .006; look.pitch = clamp(look.pitch + (e.clientY - ly) * .005, -1.2, 1.3); lx = e.clientX; ly = e.clientY; }, () => { look.hold = 0; });
+  $('gl').addEventListener('wheel', e => { zoom = clamp(zoom * Math.exp(e.deltaY * .001), .6, 3); }, { passive: true });
+  drag($('bBrake'), () => { brakeBtn = true; $('bBrake').classList.add('on'); }, () => { }, () => { brakeBtn = false; $('bBrake').classList.remove('on'); });
+  $('bFlap').onclick = () => flap(0); $('bPause').onclick = pause;
+  $('bCam').onclick = () => nextCam();
+  // Full screen. iPhones only allow it for videos, so there the menu explains the Home Screen route instead.
+  const root = document.documentElement, isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const canFull = !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (root.requestFullscreen || root.webkitRequestFullscreen));
+  const fullTip = m => { $('fullTip').textContent = m; $('fullTip').hidden = !m; };
+  const showFull = () => { for (const id of ['bFull', 'mFull']) { $(id).hidden = !canFull; $(id).textContent = isFull() ? 'Exit full screen' : 'Full screen'; } layout(); };
+  async function toggleFull() {
+    try { isFull() ? await (document.exitFullscreen || document.webkitExitFullscreen).call(document) : await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' }); }
+    catch { const m = 'This browser would not open full screen here.'; fullTip(m); if (state === 'fly') say(m, 3); }
+  }
+  for (const id of ['bFull', 'mFull']) $(id).onclick = () => { $(id).blur(); toggleFull(); };
+  for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, showFull);
+  showFull();
+  if (!canFull && /iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone) fullTip('For a bigger picture, turn your phone sideways. To hide the Safari bars, tap Share, then Add to Home Screen, and open the game from there.');
+  $('bSound').onclick = () => { $('bSound').textContent = Sound.toggle() ? 'Sound on' : 'Sound off'; };
+  for (const b of document.querySelectorAll('#btns button,#levers button')) b.tabIndex = -1;
+
+  function readInput(dt) {
+    const k = (a, b) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0), sgn = cfg.pull === 'down' ? 1 : -1;
+    let x = k('ArrowRight', 'ArrowLeft'), y = k('ArrowDown', 'ArrowUp') * sgn, r = k('KeyD', 'KeyA'), br = held.has('Space') || brakeBtn;
+    let pad; try { pad = [...navigator.getGamepads()].find(Boolean); } catch { }
+    if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
+    const soft = v => Math.sign(v) * Math.abs(v) ** 1.5; // finer control near the centre
+    const analog = stick.x || stick.y;
+    x = clamp(x + soft(stick.x), -1, 1); y = clamp(y + soft(stick.y) * sgn, -1, 1);
+    const go = (a, b, up) => a + clamp(b - a, -dt * up, dt * up), rate = analog ? 9 : 2.8;
+    inp.x = go(inp.x, x, x ? rate : 5); inp.y = go(inp.y, y, y ? rate : 5); inp.r = go(inp.r, r, 3.5);
+    inp.steer = clamp(inp.r + inp.x, -1, 1); if (s.ground && !r) inp.r = go(inp.r, inp.x * .6, 3.5);
+    inp.brake = br ? 1 : cfg.hands === 'assist' && s.ground && s.thr < .03 ? .7 : 0;
+    const th = k('KeyW', 'KeyS'); if (th) setThr(s.thr + th * dt * .55);
+  }
+
+  // ---------- sound ----------
+  const Sound = (() => {
+    let ac, eng, sub, filt, eg, wg, wf, hg, rf, rg, buf, on = store.get('sound', true), out;
+    function start() {
+      if (ac) { ac.resume(); return; } const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      try {
+        ac = new AC(); out = ac.createGain(); out.gain.value = on ? .5 : 0; out.connect(ac.destination);
+        const osc = (t, g) => { const o = ac.createOscillator(); o.type = t; o.connect(g); o.start(); return o; }, gain = v => { const g = ac.createGain(); g.gain.value = v; return g; };
+        buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        filt = ac.createBiquadFilter(); filt.type = 'lowpass'; eg = gain(0); filt.connect(eg); eg.connect(out); eng = osc('sawtooth', filt); sub = osc('square', filt);
+        const n = ac.createBufferSource(); n.buffer = buf; n.loop = true; wf = ac.createBiquadFilter(); wf.type = 'bandpass'; wf.Q.value = .5; wg = gain(0); n.connect(wf); wf.connect(wg); wg.connect(out); rf = ac.createBiquadFilter(); rf.type = 'lowpass'; rg = gain(0); n.connect(rf); rf.connect(rg); rg.connect(out); n.start();
+        hg = gain(0); osc('square', hg).frequency.value = 520; hg.connect(out);
+      } catch { ac = null; }
+    }
+    function tick(live) {
+      if (!ac) return; const T = ac.currentTime, set = (p, v) => p.setTargetAtTime(v, T, .06), r = s.rpm, a = live && !s.crashed;
+      const k = K(), jet = k.snd === 'jet', ab = jet && r > .9 ? 1 : 0, hz = k.pitchHz, inn = camMode === 1 ? .6 : 1;
+      if (jet) { set(eng.frequency, 260 + r * 520); set(sub.frequency, 131 + r * 262); set(filt.frequency, 700 + r * 900); set(eg.gain, a ? .018 + r * .02 : 0); }
+      else { set(eng.frequency, (24 + r * 62) * hz); set(sub.frequency, (12.2 + r * 31) * hz * (k.snd === 'turbo' ? 3.02 : 1)); set(filt.frequency, 170 + r * 620 + (camMode === 1 ? 0 : 160)); set(eg.gain, a ? .13 + r * .2 : 0); }
+      set(rf.frequency, jet ? 240 + r * 700 + ab * 500 : 500); set(rg.gain, a ? inn * (jet ? .12 + r * .6 + ab * .5 : k.snd === 'turbo' ? .05 + r * .1 : 0) : 0);
+      set(wf.frequency, 300 + Math.min(s.ias, 160) * 9); set(wg.gain, a ? Math.min((s.ias / 75) ** 2 * .22, .4) : 0); set(hg.gain, a && s.stall ? .06 : 0);
+    }
+    function burst(f, len, v) { if (!ac) return; const n = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); n.buffer = buf; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 1.2; g.gain.setValueAtTime(v, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + len); n.connect(b); b.connect(g); g.connect(out); n.start(); n.stop(ac.currentTime + len); }
+    function chime(up) { if (!ac) return; [0, 1, 2].forEach(i => { const o = ac.createOscillator(), g = ac.createGain(), q = ac.currentTime + i * .08; o.frequency.value = up * [1, 1.25, 1.5][i]; g.gain.setValueAtTime(0, q); g.gain.linearRampToValueAtTime(.18, q + .01); g.gain.exponentialRampToValueAtTime(.001, q + .5); o.connect(g); g.connect(out); o.start(q); o.stop(q + .5); }); }
+    return { start, tick, burst, chime, toggle() { on = !on; store.set('sound', on); if (out) out.gain.value = on ? .5 : 0; return on; }, get on() { return on; } };
+  })();
+  $('bSound').textContent = Sound.on ? 'Sound on' : 'Sound off';
+
+  // ---------- cameras ----------
+  let camQ = null, flyby = null, acc = 0; const CAMS = ['Chase', 'Cockpit', 'Fly-by'];
+  const nextCam = () => { camMode = (camMode + 1) % 3; camQ = flyby = null; look.yaw = look.pitch = 0; say(CAMS[camMode] + ' view', 1.5); };
+  const V = (a) => new THREE.Vector3(...a), Y = V([0, 1, 0]), X = V([1, 0, 0]);
+  function camera(dt) {
+    const p = V(s.p), q = new THREE.Quaternion(...s.q), cockpit = camMode === 1 && state !== 'menu';
+    if (!look.hold && state !== 'menu') { const k = Math.exp(-dt * (cockpit ? 3 : 1.2)); look.yaw *= k; look.pitch *= k; }
+    const lookQ = new THREE.Quaternion().setFromAxisAngle(Y, look.yaw).multiply(new THREE.Quaternion().setFromAxisAngle(X, -look.pitch));
+    const tall = cam.aspect < 1;
+    let fov = tall ? 68 : 56, near = 1;
+    if (state === 'menu') {
+      const a = (calm ? .8 : .8 + t * .05), o = V([Math.sin(a), .23, Math.cos(a)]).multiplyScalar(K().cam * (tall ? 2.05 : 1.16));
+      cam.position.copy(p).add(o.applyAxisAngle(Y, -s.hdg)); cam.up.copy(Y); cam.lookAt(p); fov = tall ? 50 : 46;
+    } else if (cockpit) {
+      near = .15; fov = tall ? 72 : 62; cam.position.copy(p).add(V(K().eye).applyQuaternion(q));
+      cam.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(X, -.04)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, look.yaw)).multiply(new THREE.Quaternion().setFromAxisAngle(X, look.pitch));
+    } else if (camMode === 2 || s.crashed) {
+      if (!flyby || flyby.distanceTo(p) > Math.max(330, s.ias * 5)) {
+        flyby = s.crashed ? cam.position.clone() : p.clone().add(V(s.v).multiplyScalar(4)).add(V([Math.cos(s.hdg), 0, Math.sin(s.hdg)]).multiplyScalar(K().cam * 1.7)).add(V([18, 0, 18]).multiplyScalar(s.ias < 3 ? 1 : 0));
+        flyby.y = Math.max(flyby.y - 2, Math.max(height(flyby.x, flyby.z), 0) + 2.2);
+      }
+      cam.position.copy(flyby); cam.up.copy(Y); cam.lookAt(p); fov = clamp(108 * K().cam / Math.max(flyby.distanceTo(p), 20), 14, 60);
+    } else {
+      const want = cfg.hands === 'direct' ? q.clone() : new THREE.Quaternion().setFromEuler(new THREE.Euler(s.pitch * .8, -s.hdg, -s.bank * .35, 'YXZ'));
+      if (!camQ) camQ = want.clone(); else camQ.slerp(want, 1 - Math.exp(-dt * 3.6));
+      const cd = K().cam, d = cd * (tall ? 1.19 : 1) * zoom, o = V([0, .2 * d, d]).applyQuaternion(lookQ).applyQuaternion(camQ);
+      cam.position.copy(p).add(o); const g = Math.max(height(cam.position.x, cam.position.z), 0) + 1.2; if (cam.position.y < g) cam.position.y = g;
+      cam.up.copy(V([0, 1, 0]).applyQuaternion(camQ)); cam.lookAt(p.clone().add(V([0, cd * .085, -cd * .31]).applyQuaternion(lookQ).applyQuaternion(camQ)));
+    }
+    if (Math.abs(cam.fov - fov) > .05 || cam.near !== near) { cam.fov = fov; cam.near = near; cam.updateProjectionMatrix(); }
+  }
+
+  // ---------- messages, coaching, scoring ----------
+  let sayT = 0, sayTxt = '';
+  const say = (m, sec = 4) => { sayTxt = m; sayT = sec; };
+  function hint(m, warn) { const h = $('hint'); if (h.textContent !== m) h.textContent = m; h.hidden = !m; h.classList.toggle('warn', !!warn); }
+  const time = v => `${Math.floor(v / 60)}:${(v % 60).toFixed(1).padStart(4, '0')}`;
+  const climbDo = () => cfg.pull === 'down' ? (touch ? 'pull the stick down' : 'hold ↓') : (touch ? 'push the stick up' : 'hold ↑');
+  function coaching() {
+    if (cfg.mode === 'circuit') {
+      if (!flown) return s.ground && s.thr < .9 ? (touch ? 'Slide the throttle all the way up.' : 'Hold W for full throttle.') : s.ias < K().vr ? `Hold the centreline. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
+      if (lastTouch) return s.ias > 3 ? (touch ? 'Down. Throttle to zero and hold Brake, or full throttle to go round again.' : 'Down. Throttle to zero (S) and hold Space, or full throttle to go round again.') : '';
+      if (ringAt === 0) return 'Climb straight ahead through the red gate.';
+      if (ringAt < 3) return `Follow the gates round. Ease the throttle to about ${K().level} as you level off.`;
+      if (ringAt === 3) return `Throttle to about ${K().down}${K().lift[2] && s.flap < 1 ? ' and lower the first stage of flap' : ''}.`;
+      if (ringAt < 6) return `Line up with the runway, slowing to ${knots(K().vref)} knots.${K().lift[2] && s.flap < 2 ? ' More flap now.' : ''}`;
+      return s.agl < 14 ? `Throttle to zero, then gently ${climbDo()} to settle.` : K().lift[2] && s.flap < 3 ? 'Full flaps. Aim for the near end of the runway.' : 'Two white and two red lights beside the runway: right slope.';
+    }
+    const f = field(), thr = touch ? 'Slide the throttle' : 'Hold W for';
+    if (cfg.mode === 'land') {
+      const d = Math.hypot(s.p[0] - f.x, s.p[2] - f.z) - f.len / 2;
+      if (lastTouch) return s.ias > 3 ? (touch ? 'Down. Throttle to zero and hold Brake.' : 'Down. Throttle to zero (S) and hold Space.') : '';
+      const far = K().vref / 33;
+      if (d > 2150 * far) return `Aim for the near end of the runway. Keep about ${knots(K().vref)} knots with the throttle.`;
+      if (d > 1300 * far) return `Four lights beside the runway: two white and two red is the right slope.${K().lift[2] && s.flap < 3 ? ' Lower full flaps now.' : ''}`;
+      if (s.agl < 14 && d < 400) return `Throttle to zero, then gently ${climbDo()} to settle.`; return '';
+    }
+    if (cfg.mode === 'rings') return ringAt === 0 && t < 9 ? 'Fly through the red ring. The clock starts there.' : '';
+    if (cfg.start === 'air') return t < 7 ? `${touch ? 'Right thumb steers, left thumb sets power.' : 'Arrow keys steer, W and S set power.'} Go anywhere.` : '';
+    if (coach === 0 && s.agl > 45) { coach = 1; clock = t; }
+    if (coach === 1) return t - clock < 9 ? `You are flying. Ease the throttle to about ${Math.round(K().air * 100)} and explore, or land at another airfield on the map.` : '';
+    if (s.ground && s.thr < .9 && !flown) return thr + (touch ? ' all the way up.' : ' full throttle.');
+    if (s.ground && !flown) return s.ias < K().vr ? `Keep straight. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
+    return s.agl < 45 && !flown ? 'Hold a gentle climb.' : '';
+  }
+  const WHY = { water: ['In the water', 'The sea came up faster than expected.'], ground: ['Hit the ground', 'Watch your height, and leave room to turn.'], object: ['Hit an obstacle', 'Buildings, towers and parked aircraft are solid.'], hard: ['Landing too hard', 'Aim to touch down below 500 feet per minute: raise the nose just before the wheels meet the runway.'] };
+
+  let gearWas = 1, machWas = 0;
+  function extras() { // gear calls, vapour and the sound barrier
+    const k = K(); if (k.vGear && !s.ground && s.gearDown !== gearWas) say(s.gearDown ? 'Wheels coming down' : 'Wheels up', 1.8); gearWas = s.gearDown;
+    if (!k.jet || s.crashed) return;
+    if (s.mach >= 1 && machWas < 1) { say('Through the sound barrier', 2.5); Sound.burst(70, 1.6, 1); for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, w = Flight.rot(s.q, [Math.cos(a) * 5, Math.sin(a) * 4, 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: 1, vx: s.v[0] * .96, up: s.v[1] * .96, vz: s.v[2] * .96, size: 3, grow: 9, life: .6, a: .4, c: [1, 1, 1] }); } }
+    machWas = s.mach;
+    if (s.g > 3.6) for (const x of [-6.6, 6.6, -2.5, 2.5]) { const w = Flight.rot(s.q, [x, .5, Math.abs(x) > 3 ? 3 : 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: .3, vx: s.v[0] * .25, up: s.v[1] * .25, vz: s.v[2] * .25, size: Math.abs(x) > 3 ? .5 : 1.8, grow: 2, life: .55, a: Math.min((s.g - 3.6) * .12, .35), c: [1, 1, 1] }); }
+  }
+  function rules(dt, before) {
+    const f = field(); extras();
+    if (s.agl > 6) { flown = true; if (lastTouch && s.agl > 6) { lastTouch = null; } s.touch = null; }
+    if (s.touch && flown && !s.touch.seen) {
+      s.touch.seen = true; bounces++; Sound.burst(1500, .35, .35); for (let i = 0; i < 14; i++) Scene3.puff(s.p[0], s.p[1] - K().h + .15, s.p[2], { spread: 1.5, size: .8, grow: 2.6, life: 1.3, a: .4, c: [.82, .8, .78] });
+      const vs = Math.round(-s.touch.vs * 197); lastTouch ||= { ...s.touch }; say(`Touchdown at ${vs} ft/min${vs < 150 ? '. Beautiful.' : vs < 350 ? '. Good.' : '. Firm.'}`, 4);
+    }
+    if (s.crashed && !endT) {
+      endT = t + 1.8; Sound.burst(s.crashed === 'water' ? 500 : 160, 1.4, .9); const w = s.crashed === 'water';
+      for (let i = 0; i < 70; i++) Scene3.puff(s.p[0], s.p[1], s.p[2], w ? { spread: 11, up: 12 + Math.random() * 14, fall: 14, size: 2, grow: 3, life: 2.4, a: .75, c: [.92, .97, 1] } : { spread: 8, up: 3 + Math.random() * 8, size: 2.5, grow: 5, life: 3.2, a: .5, c: i % 3 ? [.24, .22, .21] : [.6, .5, .4] });
+    }
+    if (s.crashed) { if (t > endT) { const [a, b] = WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], ['Change flight', toMenu]]); } return; }
+
+    if (cfg.mode === 'circuit') {
+      const l = World.local(f, s.p[0], s.p[2]);
+      if (!flown && s.ground) { swerve = Math.max(swerve, Math.abs(l.across)); if (!World.onRunway(s.p[0], s.p[2])) leftTar = true; }
+      if (ringAt < course.length && flown) {
+        const g = course[ringAt], nx = Math.sin(g.ry), nz = Math.cos(g.ry), side = p => (p[0] - g.x) * nx + (p[2] - g.z) * nz, d = Math.hypot(s.p[0] - g.x, s.p[1] - g.y, s.p[2] - g.z);
+        if (side(before) * side(s.p) <= 0 && d < 600 * K().loop) { // a gate you pass outside is lost, but the circuit goes on
+          if (d < 45 * K().gate) { hits++; Sound.chime(520 + ringAt * 30); } else say('Missed that gate. Carry on to the next.', 2.5);
+          ringAt++;
+        }
+      } else if (flown && !lastTouch && s.agl > 25 && l.along > f.len / 2 + 100) { // touch and go, or an overshoot
+        ringAt = hits = bounces = 0; say('Going round again. Follow the gates.', 4);
+      }
+    }
+    if (cfg.mode === 'rings') {
+      const r = COURSE[ringAt], nx = Math.sin(r.ry), nz = Math.cos(r.ry), side = p => (p[0] - r.x) * nx + (p[2] - r.z) * nz, a = side(before), b = side(s.p);
+      if (a * b <= 0 && Math.hypot(s.p[0] - r.x, s.p[1] - r.y, s.p[2] - r.z) < 45 * K().gate) {
+        Sound.chime(520 + ringAt * 22); if (!ringAt) clock = t; ringAt++;
+        if (ringAt === COURSE.length) {
+          const v = t - clock, best = store.get(own('best'), null), rec = !best || v < best; if (rec) store.set(own('best'), v);
+          return card(rec ? 'New best time' : 'Course complete', `<p class="big">${time(v)}</p><p>${rec ? (best ? `Your old best was ${time(best)}.` : 'That is the time to beat.') : `Your best is ${time(best)}.`}</p>`, [['Fly it again', again], ['Change flight', toMenu]]);
+        }
+      }
+    }
+    if (lastTouch && s.ground && s.ias < 1.6 + Math.hypot(...wind) && Math.hypot(s.v[0], s.v[2]) < 1.2) {
+      const on = World.onRunway(s.p[0], s.p[2]), l = World.local(on || f, lastTouch.x, lastTouch.z), vs = Math.abs(lastTouch.vs);
+      if (cfg.mode === 'land' || cfg.mode === 'circuit') {
+        if (on !== f || !lastTouch.runway) return card('Off the runway', '<p>Down safely, but not on the tarmac. Line up earlier and keep the centreline under the nose.</p>', [['Try again', again], ['Change flight', toMenu]]);
+        const past = l.along + f.len / 2, land = landingScore(l, f);
+        if (cfg.mode === 'circuit') {
+          const up = leftTar ? 0 : Math.round(clamp(20 - Math.max(0, swerve - 1.5) * 2, 0, 20)), gates = hits * 5, down = Math.round(land / 2), all = up + gates + down, key = own('circuit.' + f.id), best = store.get(key, 0); if (all > best) store.set(key, all);
+          return card(all > 90 ? 'Superb circuit' : all > 70 ? 'Good circuit' : all > 45 ? 'Circuit complete' : 'Rough circuit', `<p class="big">${all}</p><dl><dt>Takeoff</dt><dd>${up} of 20, ${leftTar ? 'left the runway' : swerve.toFixed(1) + ' m off the centreline'}</dd><dt>Gates</dt><dd>${gates} of 30, ${hits} of 6 flown</dd><dt>Landing</dt><dd>${down} of 50, ${Math.round(vs * 197)} ft/min</dd><dt>Best here</dt><dd>${Math.max(best, all)} of 100</dd></dl>`, [['Fly it again', again], ['Change flight', toMenu]]);
+        }
+        const pts = Math.round(land), key = own('land.' + f.id), best = store.get(key, 0); if (pts > best) store.set(key, pts);
+        return card(pts > 90 ? 'Superb landing' : pts > 70 ? 'Good landing' : pts > 45 ? 'Safe landing' : 'Rough landing', `<p class="big">${pts}</p><dl><dt>Sink rate</dt><dd>${Math.round(vs * 197)} ft/min</dd><dt>Off the centreline</dt><dd>${Math.abs(l.across).toFixed(1)} m</dd><dt>Touchdown point</dt><dd>${Math.round(past)} m from the threshold (aim for 190)</dd>${bounces > 1 ? `<dt>Bounces</dt><dd>${bounces - 1}</dd>` : ''}<dt>Best here</dt><dd>${Math.max(best, pts)} of 100</dd></dl>`, [['Fly it again', again], ['Change flight', toMenu]]);
+      }
+      if (on) say(`Welcome to ${on.name}.`, 6); lastTouch = null; flown = false; coach = 2;
+    }
+  }
+
+  function overlay() {
+    let m = coaching(), warn = false; if (sayT > 0) m = sayTxt;
+    if (s.stall) { m = 'Stall: lower the nose'; warn = true; } else if (!s.ground && s.vs < -9 && s.agl < Math.max(90, -s.vs * 5) && !s.crashed) { m = 'Pull up'; warn = true; }
+    hint(s.crashed ? '' : m, warn);
+    const info = $('info'); info.hidden = !course.length;
+    if (cfg.mode === 'circuit') { info.firstChild.textContent = !flown ? 'Takeoff' : ringAt < 6 ? `Gate ${ringAt + 1}` : 'Landing'; info.lastChild.textContent = !flown ? field().name : `${hits} of 6 flown`; }
+    if (cfg.mode === 'rings') { info.firstChild.textContent = time(ringAt ? t - clock : 0); info.lastChild.textContent = `Ring ${Math.min(ringAt + 1, COURSE.length)} of ${COURSE.length}`; }
+    const f = field(), th = course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null;
+    const mk = $('marker'); mk.hidden = !th || !!s.crashed;
+    if (th && !mk.hidden) {
+      const v = new THREE.Vector3(th.x, th.y, th.z), d = v.distanceTo(cam.position), w = $('view').clientWidth, h = $('view').clientHeight; v.applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
+      let x = v.x * (behind ? -1 : 1), y = v.y * (behind ? -1 : 1); const off = behind || Math.abs(x) > .88 || Math.abs(y) > .8; let rot = 0;
+      if (off) { const k = Math.max(Math.abs(x) / (touch ? w < h * 1.05 ? .3 : .62 : .82), Math.abs(y) / .5, 1e-4); rot = Math.atan2(x * w, y * h) - Math.PI / 4; x /= k; y /= k; }
+      mk.classList.toggle('off', off); mk.style.transform = `translate(${(x + 1) / 2 * w}px,${(1 - y) / 2 * h}px)`; mk.firstChild.style.transform = off ? `rotate(${rot}rad)` : ''; mk.firstChild.style.display = !off && d < 500 ? 'none' : '';
+      mk.lastChild.textContent = d < 500 && !off ? '' : `${cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : f.name}  ${(d / 1000).toFixed(1)} km`;
+    }
+    Scene3.rings.forEach((r, i) => { r.visible = i >= ringAt && i < ringAt + 4; r.material.color.set(i === ringAt ? '#ff3a22' : '#ffffff'); });
+    Hud.map(s, th, course, ringAt); Hud.gauges(s, K().dial);
+  }
+
+  // ---------- main loop ----------
+  const env = { height, runway: World.onRunway, hit: World.hit, wind: [0, 0, 0], assist: true }; let last = 0, slow = 0, frames = 0;
+  function advance(dt) {
+    t += dt; sayT -= dt;
+    if (state === 'menu') { Object.assign(inp, { x: clamp(Math.atan(s.ias ** 2 / 8800) / K().hand.bank, 0, 1), y: 0, r: 0, steer: 0, brake: 0 }); env.assist = true; } else { readInput(dt); env.assist = cfg.hands === 'assist'; }
+    const gust = cfg.wind === 'breeze' && state !== 'menu' ? Math.min(s.agl / 30, 1) : 0, n = k => World.noise(t * .55, k) * 1.6 * gust;
+    env.wind = [wind[0] + n(3.3), n(7.7) * .9, wind[2] + n(11.1)];
+    const before = s.p.slice(); acc += dt; while (acc >= 1 / 240) { Flight.step(s, inp, 1 / 240, env); acc -= 1 / 240; }
+    if (state === 'fly') rules(dt, before);
+  }
+  function draw(dt) { camera(dt); Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
+  function frame(now) {
+    requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = clamp(raw, 0, .1); last = now;
+    if (state !== 'card') { advance(dt); if (state === 'fly') overlay(); } draw(state === 'card' ? 0 : dt); Sound.tick(state === 'fly');
+    if (raw < .2) { slow += raw; if (++frames === 50) { if (slow / 50 > .024 && scale > .55) { scale *= .85; layout(); } frames = slow = 0; } } // trade sharpness for a steady frame rate
+  }
+
+  function boot(old) {
+    try { renderer = Scene3.init($('gl'), touch); } catch (e) { console.error(e); $('fly').textContent = '3D graphics are not available'; $('lead').textContent = 'This browser could not start WebGL. Try another browser, or turn on hardware acceleration.'; return; }
+    ready = true; Hud.makeMap(); if (old?.cfg) Object.assign(cfg, old.cfg); for (const [k] of OPTS) { const e = $(k + '-' + cfg[k]); if (e) e.checked = true; } Scene3.setLook(cfg.look); showOpts(); begin(true); layout();
+    if (old?.s?.craft && old.state === 'fly') { begin(); s = old.s; ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
+    $('fly').disabled = false; $('fly').textContent = 'Fly'; last = performance.now(); requestAnimationFrame(frame);
+    window.claude?.hot?.snapshot?.(() => ({ cfg, s, state: state === 'card' && !s.crashed && $('cTitle').textContent === 'Paused' ? 'fly' : state, ringAt, clock, t, flown, hits, swerve, leftTar }));
+  }
+  // Say what went wrong on screen, since most players cannot open a console
+  addEventListener('error', e => { if (e.message && e.message !== 'Script error.') { $('hint').hidden = false; $('lead').textContent = $('hint').textContent = 'Something broke: ' + e.message + ' (' + String(e.filename).split('/').pop().slice(0, 30) + ':' + e.lineno + ', ' + cfg.craft + ')'; } });
+  const start = d => boot(d ?? {});
+  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get s() { return s; }, get cam() { return cam; } };
+  setTimeout(() => window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data), 30);
+}

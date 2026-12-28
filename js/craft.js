@@ -1,0 +1,58 @@
+// The hangar: how each aircraft flies, sounds and is flown. SI units; angles in radians.
+//  M mass, S wing area, B span, C chord, I inertia (pitch, yaw, roll), aS stall angle, h height of the centre of mass when parked
+//  lift [at zero angle, per radian, full flaps], drag [clean, induced, full flaps, gear, airbrake], push(power 0-1, airspeed) thrust in newtons
+//  pitch [offset, stability, damping, elevator], roll [damping, aileron], yaw [stability, damping, rudder]
+//  stop: reverse thrust or drag chute, metres per second squared, with spoilers, while braking on the ground
+//  hand: what assisted handling allows. vr lift-off, vref landing, cruise and vGear in m/s. dial: speed scale in knots
+const Craft = (() => {
+  const legs = (M, x, y, zm, zn, main = .87) => { // springs that settle about 10 cm under the aircraft's own weight
+    const leg = (p, share, nose) => { const m = M * share, k = m * 9.81 / .1; return { p, k, c: 1.1 * Math.sqrt(k * m), nose }; };
+    return [leg([-x, y, zm], main / 2), leg([x, y, zm], main / 2), leg([0, y, zn], 1 - main, 1)];
+  };
+  const bi = legs(720, .85, -1.25, -.62, 3.35, .84); bi[2].p[1] = -.42; bi[2].nose = -1;
+  return {
+    trainer: {
+      name: 'Trainer', about: 'Trainer: gentle and forgiving. Start here.',
+      M: 1100, S: 16.2, B: 11, C: 1.5, I: [1900, 2700, 1350], aS: .27, h: 1.25, base: 1.9, side: .55,
+      lift: [.28, 4.7, .75], drag: [.031, .055, .05, 0, 0], push: (r, V) => r * Math.min(3900, 135000 / Math.max(V, 1)), spool: 1.8,
+      pitch: [.035, .9, 13, .34], roll: [.47, .075], yaw: [.07, .11, .035],
+      wheels: [{ p: [-1.3, -1.3, .28], k: 45000, c: 5200 }, { p: [1.3, -1.3, .28], k: 45000, c: 5200 }, { p: [0, -1.3, -1.6], k: 24000, c: 2800, nose: 1 }],
+      hull: [[-5.4, 1.1, 0], [5.4, 1.1, 0], [0, -.35, -2.7], [0, -.65, 0], [0, 1.3, 0], [0, 1.7, 4.8]], tail: [0, -.05, 4.5],
+      hand: { bank: .9, p: 1.1, q: .42, up: .42, al: .19, slow: 31 },
+      vr: 28, vref: 33, cruise: 54, level: 60, down: 45, air: .7, cam: 13, gate: 1, loop: 1, eye: [0, .88, .05], snd: 'prop', pitchHz: 1,
+      dial: { max: 160, step: 10, lab: [40, 80, 120], white: [43, 95], green: [52, 125], amber: [125, 150], red: [150, 160] }
+    },
+    biplane: {
+      name: 'Stunt biplane', about: 'Stunt biplane: rolls in a blink and loves loops. Best with Direct handling. It has no flaps.',
+      M: 720, S: 12.4, B: 6.4, C: 1.1, I: [1000, 1300, 460], aS: .29, h: 1.13, base: -3.9, side: .6, sit: .19, sched: 1,
+      lift: [.12, 4.3, 0], drag: [.046, .085, 0, 0, 0], push: (r, V) => r * Math.min(4600, 158000 / Math.max(V, 1)), spool: 2.4,
+      pitch: [.02, .75, 11, .4], roll: [.4, .1], yaw: [.08, .13, .06],
+      wheels: bi, hull: [[-3.1, .95, -.4], [3.1, .95, -.4], [0, -.2, -2.3], [0, -.5, -.5], [0, 1.1, -.4], [0, 1.1, 3.6]], tail: [0, -.5, 3.4],
+      hand: { bank: 1.1, p: 2.4, q: .7, up: .6, al: .2, slow: 33 },
+      vr: 30, vref: 36, cruise: 62, level: 60, down: 40, air: .7, cam: 9.5, gate: 1, loop: 1, eye: [0, .72, .75], snd: 'prop', pitchHz: 1.15,
+      dial: { max: 200, step: 10, lab: [50, 100, 150], green: [56, 150], amber: [150, 185], red: [185, 200] }
+    },
+    airliner: {
+      name: 'Island airliner', about: 'Island airliner: 16 tonnes and two turboprops. Heavy and slow to turn, so plan ahead.',
+      M: 16000, S: 56, B: 26, C: 2.3, I: [420000, 640000, 260000], aS: .28, h: 2.36, base: 9, side: .6, sched: 1,
+      lift: [.32, 5.2, .72], drag: [.027, .032, .085, .018, .05], push: (r, V) => r * Math.min(105000, 3.9e6 / Math.max(V, 1)), spool: 1.3, stop: 2.2, takeoffFlap: 1,
+      pitch: [.045, 1.2, 24, .5], roll: [.5, .085], yaw: [.09, .16, .06],
+      wheels: legs(16000, 2.1, -2.46, .7, -8.3, .9), hull: [[-13, 1.7, 0], [13, 1.7, 0], [0, -.4, -10.6], [0, -1.35, 0], [0, 1.6, 0], [0, 5, 11]], tail: [0, -.5, 9.5],
+      hand: { bank: .8, p: .7, q: .27, up: .32, al: .19, slow: 50 },
+      vr: 52, vref: 57, cruise: 95, level: 55, down: 35, air: .6, vGear: 80, cam: 32, gate: 1.5, loop: 1.9, eye: [0, .95, -9.3], snd: 'turbo', pitchHz: 1.5,
+      dial: { max: 320, step: 20, lab: [80, 160, 240], white: [80, 150], green: [100, 250], amber: [250, 290], red: [290, 320] }
+    },
+    f22: {
+      name: 'F-22 Raptor', about: 'F-22 Raptor: enormous power and thrust vectoring. Above 90 throttle lights the afterburners. Hold Brake in the air for the airbrake.',
+      M: 22000, S: 78, B: 13.6, C: 5.7, I: [240000, 290000, 42000], aS: .46, h: 2.05, base: 6.1, side: .5, sched: 1, fbw: 1, jet: 1,
+      lift: [.05, 3.3, .32], drag: [.018, .13, .05, .03, .075], wave: .018,
+      push: r => r < .9 ? 200000 * Math.pow(r / .9, 1.8) : 200000 + 112000 * (r - .9) / .1, taxi: 38000, spool: 1.5, vector: 1.4, stop: 5, takeoffFlap: 0,
+      pitch: [.005, .22, 5, .24], roll: [.3, .05], yaw: [.12, .3, .05],
+      wheels: legs(22000, 1.62, -2.15, 1.1, -5, .88), hull: [[-6.7, .05, 2.8], [6.7, .05, 2.8], [0, -.2, -9.1], [0, -.95, 0], [0, 1, 0], [-3, 2.9, 5.6], [3, 2.9, 5.6]], tail: [0, -.75, 7.6],
+      hand: { bank: 1.22, p: 2.6, q: .5, up: .95, al: .3, slow: 62 },
+      vr: 66, vref: 68, cruise: 150, level: 35, down: 25, air: .45, vGear: 118, cam: 22, gate: 1.5, loop: 2.2, eye: [0, 1.06, -5.1], snd: 'jet', pitchHz: 1,
+      dial: { max: 900, step: 50, lab: [200, 400, 600, 800], white: [110, 230], green: [130, 780], amber: [780, 850], red: [850, 900] }
+    }
+  };
+})();
+if (typeof module !== 'undefined') module.exports = Craft;

@@ -1,0 +1,180 @@
+// Flight dynamics. Each aircraft's numbers live in craft.js.
+// Body axes match three.js: x right, y up, z back. Quaternions are [x, y, z, w]. SI units.
+const Flight = (() => {
+  const Hangar = typeof Craft !== 'undefined' ? Craft : require('./craft.js');
+  const G = 9.81, SOUND = 340;
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const rot = (q, v) => {
+    const u = [q[0], q[1], q[2]], t = cross(u, v).map(n => 2 * n), c = cross(u, t);
+    return [v[0] + q[3] * t[0] + c[0], v[1] + q[3] * t[1] + c[1], v[2] + q[3] * t[2] + c[2]];
+  };
+  const inv = (q, v) => rot([-q[0], -q[1], -q[2], q[3]], v);
+  const mul = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+
+  function create(x, y, z, hdg, speed, thr, craft = 'trainer', flap = 0) {
+    const K = Hangar[craft], h = hdg * Math.PI / 180, al = speed && K.sched ? clamp((K.M * G / (.6125 * Math.exp(-y / 9500) * speed * speed * K.S) - K.lift[0] - flap / 3 * K.lift[2]) / K.lift[1], -.05, .3) : 0,
+      sit = (speed ? al : K.sit || 0) / 2, q = mul([0, Math.sin(-h / 2), 0, Math.cos(h / 2)], [Math.sin(sit), 0, 0, Math.cos(sit)]);
+    return {
+      craft, gear: K.vGear && speed > K.vGear ? 0 : 1, air: 0, mach: 0,
+      p: [x, y, z], q, v: [Math.sin(h) * speed, 0, -Math.cos(h) * speed], w: [0, 0, 0],
+      thr, rpm: thr, flap, flapPos: flap, trim: 0, hold: 0, line: h, bias: 0,
+      ctl: { x: 0, y: 0, r: 0 }, ground: false, crashed: null, touch: null,
+      ias: speed, alpha: 0, beta: 0, g: 1, stall: false, pitch: 0, bank: 0, hdg: h, vs: 0, agl: 0
+    };
+  }
+
+  // inp: x (right +), y (nose up +), r (right +), steer (nosewheel), brake 0..1. env: height, runway, hit, wind [x,y,z], assist.
+  function step(s, inp, dt, env) {
+    if (s.crashed) return;
+    const { q, v, w, p } = s, K = Hangar[s.craft], { M, S, B, C, I, hand } = K;
+    const f = rot(q, [0, 0, -1]), rt = rot(q, [1, 0, 0]), up = rot(q, [0, 1, 0]);
+    s.pitch = Math.asin(clamp(f[1], -1, 1));
+    s.bank = Math.atan2(-rt[1], up[1]);
+    s.hdg = Math.atan2(f[0], -f[2]);
+
+    const va = inv(q, [v[0] - env.wind[0], v[1] - env.wind[1], v[2] - env.wind[2]]);
+    const V = Math.hypot(...va), Vd = Math.max(V, 6), rho = 1.225 * Math.exp(-Math.max(p[1], 0) / 9500), Q = .5 * rho * V * V;
+    const al = V > 1 ? Math.atan2(-va[1], -va[2]) : 0, be = V > 1 ? Math.asin(clamp(va[0] / V, -1, 1)) : 0;
+    const pr = -w[2], qr = w[0], rr = -w[1]; // roll right, pitch up, yaw right
+
+    s.rpm += (s.thr - s.rpm) * Math.min(1, dt * K.spool);
+    s.flapPos += clamp(s.flap - s.flapPos, -dt * .7, dt * .7);
+    const fl = s.flapPos / 3;
+    // The wheels fold away by themselves with speed and come back as you slow down
+    if (K.vGear) { s.gearDown = s.ground || V < K.vGear * (s.gear > .5 ? 1.12 : 1); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1); }
+    s.air += clamp((s.ground ? 0 : inp.brake) - s.air, -dt * 2, dt * 2);
+    // Control gains are set for the trainer at cruise; keep other aircraft feeling the same whatever their size and speed
+    const qs = Math.max(Q, 60) * S, vec = (K.vector || 0) * s.rpm * M / I[0];
+    const ge_ = K.sched ? clamp(6.6 / (qs * C * K.pitch[3] / I[0] + vec), .02, 4) : 1, ga = K.sched ? clamp(15 / (qs * B * K.roll[1] / I[2]), .05, 4) : 1, gr = K.sched ? clamp(3.5 / (qs * B * K.yaw[2] / I[1]), .1, 3) : 1;
+    // Elevator that cancels the airframe's own pitching moment, so the feedback only has to do the flying
+    const trimE = K.sched ? ge_ / 6.6 * qs * C / I[0] * (K.pitch[1] * al - K.pitch[0] + K.pitch[2] * qr * C / (2 * Vd) + fl * .02) : 0;
+    const rollFor = P => P * B / (2 * Vd) * K.roll[0] / K.roll[1] + 1.2 * ga * (P - pr);
+
+    // Pilot or assistance to control surfaces
+    const vg = Math.hypot(v[0], v[2]); let e, a, r = inp.r, nose = inp.steer * Math.min(.5, 7 / (vg * vg + 1));
+    if (env.assist) {
+      if (s.ground) {
+        a = inp.x * .3 - ga * (3 * s.bank + pr); e = inp.y - (K.sched ? 6 * Math.max(0, s.pitch - .2) : 0); s.hold = 0; // wings level while rolling
+        // Steering asks for a turn rate; with the stick centred the aircraft keeps rolling straight, even in a crosswind
+        let want = inp.steer * Math.min(.45, vg * .2, 5 / Math.max(vg, 1));
+        if (Math.abs(inp.steer) > .05) s.line = s.hdg;
+        else { const d = s.line - s.hdg; want = clamp(1.6 * Math.atan2(Math.sin(d), Math.cos(d)), -.2, .2) * Math.min(1, vg / 3); }
+        nose = vg > .5 ? clamp(want * Math.abs(K.base) / vg + .5 * (want - rr), -.5, .5) : 0; r = clamp(gr * (5 * (want - rr) + want * 2), -1, 1);
+        s.bias = e * .3;
+      } else {
+        s.line = vg > 8 ? Math.atan2(v[0], -v[2]) : s.hdg;
+        const path = Math.asin(clamp(v[1] / Vd, -1, 1)); // hands off, hold the flight path
+        const wantBank = inp.x * hand.bank;
+        const wantP = clamp(2.4 * (wantBank - s.bank), -hand.p, hand.p);
+        a = rollFor(wantP);
+        if (V < hand.slow * (1 - fl * .1) && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12); // ease the nose down before the speed runs out
+        let rate;
+        if (Math.abs(inp.y) > .04) {
+          const room = clamp(((inp.y > 0 ? hand.up : .55) - s.pitch * Math.sign(inp.y)) / .15, 0, 1);
+          rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .5;
+        } else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q);
+        const cb = Math.cos(s.bank), wantQ = (rate + rr * Math.sin(s.bank)) / (Math.abs(cb) < .3 ? .3 * Math.sign(cb || 1) : cb);
+        const err = wantQ - qr;
+        s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.8, .8);
+        e = trimE + s.bias + err * 1.4 * ge_;
+        if (al > hand.al) { e -= (K.sched ? ge_ * 2 : 1) * ((al - hand.al) * 5 + Math.max(0, qr) * 1.5); s.bias = Math.min(s.bias, .55); }
+        r += gr * (2.2 * be - .3 * (rr - G / Vd * Math.sin(s.bank)));
+      }
+    } else if (K.fbw && !s.ground) { // the stick asks for roll and pitch rates, and the aircraft holds what you leave it with
+      a = rollFor(inp.x * 3.4 * clamp(V / 120, .3, 1));
+      const err = inp.y * (inp.y > 0 ? Math.min(.75, 9 * G / Vd) : Math.min(.5, 3 * G / Vd)) - qr;
+      s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.9, .9); e = trimE + s.bias + err * 1.6 * ge_;
+      if (al > .62) e -= ge_ * 12 * (al - .62 + Math.max(0, qr) * .4);
+      r += gr * (2.2 * be - .3 * rr);
+    } else { a = inp.x; e = inp.y + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0); }
+    a = clamp(a, -1, 1); e = clamp(e, -1, 1); r = clamp(r, -1, 1);
+    s.ctl.x = a; s.ctl.y = e; s.ctl.r = r;
+
+    // Lift and drag, blending from attached flow to a stalled flat plate
+    const st = 1 / (1 + Math.exp(-(Math.abs(al - .03) - K.aS + fl * .03) * 45));
+    const agl = p[1] - env.height(p[0], p[2]), ge = agl < B ? clamp(agl / B + .35, .5, 1) : 1;
+    const cla = K.lift[0] + K.lift[1] * al + fl * K.lift[2], sa = Math.sin(al), ca = Math.cos(al);
+    const dump = K.stop && s.ground && inp.brake > .5 && s.thr < .1 ? 1 : 0;
+    const CL = (cla * (1 - st) + 1.7 * sa * ca * st) * (1 - .7 * dump);
+    const CD = (K.drag[0] + K.drag[1] * ge * cla * cla) * (1 - st) + (.05 + 1.8 * sa * sa) * st + fl * K.drag[2] + (K.vGear ? s.gear : 0) * K.drag[3] + s.air * K.drag[4] + Math.abs(be) * .12 + (K.wave || 0) * clamp((V / SOUND - .92) / .16, 0, 1);
+    const F = [0, 0, 0], T = [0, 0, 0];
+    const planted = s.ground ? Math.min(1, vg / 8) : 1; // standing tyres resist a side wind; its push builds with speed
+    if (V > .5) {
+      const d = va.map(n => n / V), L = cross([1, 0, 0], d), ln = Math.hypot(...L) || 1;
+      for (let i = 0; i < 3; i++) F[i] += Q * S * (CL * L[i] / ln - CD * d[i]);
+      F[0] -= Q * S * K.side * be * planted;
+    }
+    const push = K.push(s.rpm, V) * Math.pow(rho / 1.225, .7) + (s.ground && K.taxi ? K.taxi * clamp(s.thr * 8, 0, 1) * clamp(2 - s.thr * 2, 0, 1) : 0); // extra shove so a heavy jet rolls at low throttle
+    F[2] -= push; if (dump && vg > 8) F[2] += M * K.stop;
+    if (!K.jet && s.rpm < .06 && V > 1) F[2] += V * 1.5 * M / 1100; // windmilling propeller
+
+    // Moments. Damping and control power fade with the stall; an uncoordinated stall drops a wing.
+    const pb = pr * B / (2 * Vd), qc = qr * C / (2 * Vd), rb = rr * B / (2 * Vd), live = 1 - .65 * st;
+    const roll = -K.roll[0] * pb * live + K.roll[1] * a * live - .07 * be * planted + .1 * rb + st * (rr * .1 + be * .15);
+    const pitch = K.pitch[0] - K.pitch[1] * clamp(al, -.6, .6) - K.pitch[2] * qc + K.pitch[3] * e * (1 - .3 * st) - fl * .02;
+    const yaw = K.yaw[0] * be - K.yaw[1] * rb + K.yaw[2] * r - .005 * a - .02 * pb;
+    T[2] -= Q * S * B * roll; T[0] += Q * S * C * pitch + (K.vector || 0) * s.rpm * M * e * (s.ground ? 0 : 1); T[1] -= Q * S * B * yaw * planted;
+
+    // Wheels
+    const was = s.ground; s.ground = false;
+    const W = [0, -M * G, 0];
+    for (const wh of K.wheels) {
+      if (s.gear < .9) break;
+      const o = rot(q, wh.p), x = p[0] + o[0], z = p[2] + o[2], pen = env.height(x, z) - (p[1] + o[1]);
+      if (pen <= 0) continue;
+      const wv = rot(q, cross(w, wh.p)).map((n, i) => n + v[i]);
+      if (!was && !s.ground && !s.touch) s.touch = { vs: v[1], x: p[0], z: p[2], v: V, bank: s.bank, runway: env.runway(x, z) };
+      s.ground = true;
+      if (wv[1] < -6.5) { s.crashed = 'hard'; return; }
+      const nrm = Math.max(0, wh.k * pen - wh.c * wv[1]);
+      let hx = f[0], hz = f[2]; const hn = Math.hypot(hx, hz) || 1; hx /= hn; hz /= hn;
+      if (wh.nose) {
+        const t = nose * wh.nose, c = Math.cos(t), n = Math.sin(t);
+        [hx, hz] = [hx * c - hz * n, hz * c + hx * n];
+      }
+      const lon = wv[0] * hx + wv[2] * hz, lat = -wv[0] * hz + wv[2] * hx;
+      const mu = (env.runway(x, z) ? .022 : .06) + (wh.nose ? 0 : inp.brake * .5);
+      const fl_ = -mu * nrm * clamp(lon / .3, -1, 1), fs = -.85 * nrm * clamp(lat / .7, -1, 1);
+      const fw = [hx * fl_ - hz * fs, nrm, hz * fl_ + hx * fs];
+      // Tyre grip acts on a shortened arm, so a sideways landing scrubs straight instead of tipping over.
+      // A tailwheel aircraft's main wheels grip as if behind the centre of mass, or it would swap ends in any crosswind.
+      const t = cross(wh.p, inv(q, [0, nrm, 0])), grip = cross([wh.p[0], wh.p[1] * .35, K.base < 0 && !wh.nose ? .3 : wh.p[2]], inv(q, [fw[0], 0, fw[2]]));
+      for (let i = 0; i < 3; i++) t[i] += grip[i];
+      for (let i = 0; i < 3; i++) { W[i] += fw[i]; T[i] += t[i]; }
+    }
+    const tl = rot(q, K.tail), tp = env.height(p[0] + tl[0], p[2] + tl[2]) - p[1] - tl[1];
+    if (tp > 0 && tp < .8) {
+      const fw = [0, (tp * 40000 - 2500 * (v[1] + rot(q, cross(w, K.tail))[1])) * M / 1100, 0], t = cross(K.tail, inv(q, fw));
+      W[1] += fw[1]; T[0] += t[0];
+    }
+
+    const Fw = rot(q, F), old = v.slice();
+    for (let i = 0; i < 3; i++) { v[i] += (Fw[i] + W[i]) / M * dt; p[i] += v[i] * dt; }
+    const acc = [0, 1, 2].map(i => (v[i] - old[i]) / dt + (i === 1 ? G : 0));
+    s.g += (inv(q, acc)[1] / G - s.g) * Math.min(1, dt * 6);
+    const Iw = w.map((n, i) => n * I[i]), gy = cross(w, Iw);
+    for (let i = 0; i < 3; i++) w[i] = clamp(w[i] + (T[i] - gy[i]) / I[i] * dt, -5, 5);
+    // Static grip: parked, the tyres hold until thrust overcomes them
+    if (s.ground && was && Math.hypot(v[0], v[2]) < .25 && push < M * (.21 + inp.brake * 3.8)) { v[0] = v[2] = 0; w[1] = 0; }
+    const dq = mul(q, [w[0], w[1], w[2], 0]);
+    for (let i = 0; i < 4; i++) q[i] += .5 * dt * dq[i];
+    const n = Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] /= n;
+
+    s.ias = V; s.alpha = al; s.beta = be; s.vs = v[1]; s.agl = p[1] - K.h - Math.max(0, env.height(p[0], p[2]));
+    s.stall = !s.ground && V > 5 && al > K.aS - .035 - fl * .03; s.mach = V / SOUND;
+
+    if (p[1] < 1.2 && env.height(p[0], p[2]) < 0) { s.crashed = 'water'; return; }
+    for (const h of K.hull) {
+      const o = rot(q, h), x = p[0] + o[0], y = p[1] + o[1], z = p[2] + o[2];
+      if (env.height(x, z) > y) { s.crashed = 'ground'; return; }
+      if (env.hit(x, y, z)) { s.crashed = 'object'; return; }
+    }
+  }
+  return { create, step, rot, inv, mul, clamp };
+})();
+if (typeof module !== 'undefined') module.exports = Flight;
