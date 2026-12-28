@@ -219,7 +219,7 @@
   const FL = ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps 30°'];
   const flapLabel = () => { $('bFlap').disabled = !K().lift[2]; $('bFlap').textContent = K().lift[2] ? FL[s.flap] : 'No flaps'; $('bFlap').classList.toggle('on', s.flap > 0); };
   const flap = d => { if (!K().lift[2]) return; s.flap = d ? clamp(s.flap + d, 0, 3) : (s.flap + 1) % 4; flapLabel(); };
-  function setThr(v) { s.thr = clamp(v, 0, 1); const p = Math.round(s.thr * 100), e = $('thr'); e.querySelector('b').textContent = p; e.setAttribute('aria-valuenow', p); e.querySelector('i').style.top = `calc(${20}px + (100% - 66px) * ${1 - s.thr})`; }
+  function setThr(v) { s.thr = clamp(v, 0, 1); const p = Math.round(s.thr * 100), e = $('thr'); e.querySelector('b').textContent = p; e.setAttribute('aria-valuenow', p); e.querySelector('i').style.top = `calc(24px + (100% - 74px) * ${1 - s.thr})`; }
   const KEYMAP = {
     KeyF: () => flap(1), KeyV: () => flap(-1), KeyC: () => nextCam(), KeyM: () => $('bSound').click(), KeyR: again, KeyP: pause, Escape: pause,
     KeyT: () => { s.trim = clamp(s.trim + .02, -.4, .4); }, KeyG: () => { s.trim = clamp(s.trim - .02, -.4, .4); }
@@ -236,9 +236,12 @@
 
   function drag(el, down, move, up) {
     let id = null;
-    el.addEventListener('pointerdown', e => { if (id !== null) return; id = e.pointerId; try { el.setPointerCapture(id); } catch { } down(e); e.preventDefault(); });
-    el.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
-    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, e => { if (e.pointerId === id) { id = null; up?.(e); } });
+    // The newest finger always takes over, so a control can never stay locked to one whose lift the browser failed to report
+    el.addEventListener('pointerdown', e => { id = e.pointerId; try { el.setPointerCapture(id); } catch { } down(e); e.preventDefault(); });
+    el.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // keep the browser from taking the drag for a swipe
+    // Followed across the whole page, so a thumb may wander off the control
+    addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (e.pointerId === id) { id = null; up?.(e); } });
   }
   // The stick centres on the first touch, so a thumb never has to look for the middle.
   let sx = 0, sy = 0; const knob = $('stick').firstElementChild;
@@ -247,8 +250,10 @@
     stick.x = x; stick.y = y; knob.style.transform = `translate(${x * R * .8}px,${y * R * .8}px)`;
   };
   drag($('stick'), e => { const b = $('stick').getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2, near = Math.hypot(e.clientX - cx, e.clientY - cy) < b.width * .2; sx = near ? e.clientX : cx; sy = near ? e.clientY : cy; moveStick(e); }, moveStick, () => { stick.x = stick.y = 0; knob.style.transform = ''; });
-  const moveThr = e => { const b = $('thr').getBoundingClientRect(); setThr(1 - (e.clientY - b.top - 20) / (b.height - 66)); };
-  drag($('thr'), moveThr, moveThr);
+  // Grab the handle and it moves from where it is; touch the track further away and it comes to your thumb
+  let grab = 0; const thrAt = e => { const b = $('thr').getBoundingClientRect(); return 1 - (e.clientY - b.top - 24) / (b.height - 74); }, snap = v => v < .03 ? 0 : v > .97 ? 1 : v;
+  drag($('thr'), e => { const v = thrAt(e), near = Math.abs(v - s.thr) * ($('thr').clientHeight - 74) < 40; grab = near ? s.thr - v : 0; $('thr').classList.add('on'); if (!near) setThr(snap(v)); },
+    e => { const v = thrAt(e) + grab; grab -= v - clamp(v, 0, 1); setThr(snap(v)); }, () => $('thr').classList.remove('on'));
   let lx = 0, ly = 0, zoom = 1;
   drag($('gl'), e => { lx = e.clientX; ly = e.clientY; look.hold = 1; }, e => { look.yaw -= (e.clientX - lx) * .006; look.pitch = clamp(look.pitch + (e.clientY - ly) * .005, -1.2, 1.3); lx = e.clientX; ly = e.clientY; }, () => { look.hold = 0; });
   $('gl').addEventListener('wheel', e => { zoom = clamp(zoom * Math.exp(e.deltaY * .001), .6, 3); }, { passive: true });
