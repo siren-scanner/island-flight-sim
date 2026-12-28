@@ -18,19 +18,24 @@
   ];
   const cfg = { craft: 'trainer', mode: 'free', level: 'easy', field: 'maren', start: 'ground', look: 'golden', wind: 'calm', hands: 'assist', pull: 'down' };
   const saved = store.get('cfg', {}); for (const [k, , v] of OPTS) if (saved[k] in v) cfg[k] = saved[k];
-  $('opts').innerHTML = OPTS.map(([k, name, v]) => `<fieldset id="o-${k}"><legend>${name}</legend><div class="seg">${Object.entries(v).map(([id, t]) => `<label><input type="radio" name="${k}" id="${k}-${id}" value="${id}" ${cfg[k] === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`).join('');
+  const LANDS = [['Meridian Islands', f => !f.c], ['Aurelia', f => ['aurelia', 'cedar'].includes(f.id)], ['Khepri', f => ['khepri', 'oasis'].includes(f.id)], ['Nordmark', f => ['frost', 'summit'].includes(f.id)], ['Selva', f => ['verde', 'southcape'].includes(f.id)], ['Kaimana', f => ['kaimana', 'mesa'].includes(f.id)], ['Far islands and ice', () => true]];
+  function fieldList() { // airfields this aircraft can use, by continent
+    const left = fields.filter(f => !f.twin && (f.water ? Craft[cfg.craft].floats : f.len >= (Craft[cfg.craft].run || 0))), e = document.getElementById('field'); if (!left.some(f => f.id === cfg.field)) cfg.field = left[0].id;
+    e.innerHTML = LANDS.map(([name, is]) => { const l = left.filter(is); l.forEach(f => left.splice(left.indexOf(f), 1)); return l.length ? `<optgroup label="${name}">${l.map(f => `<option value="${f.id}" id="field-${f.id}">${f.name}</option>`).join('')}</optgroup>` : ''; }).join(''); e.value = cfg.field;
+  }
+  $('opts').innerHTML = OPTS.map(([k, name, v]) => `<fieldset id="o-${k}"><legend>${name}</legend>${k === 'field' ? '<div class="row"><select id="field" name="field" aria-label="Airfield"></select><button type="button" id="mMap">Map</button></div>' : `<div class="seg">${Object.entries(v).map(([id, t]) => `<label><input type="radio" name="${k}" id="${k}-${id}" value="${id}" ${cfg[k] === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`}</fieldset>`).join(''); fieldList();
   $('o-craft').insertAdjacentHTML('beforeend', '<p id="about"></p>');
   $('o-level').insertAdjacentHTML('beforeend', '<p id="foeSays"></p>');
   const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => (cfg.craft === 'trainer' ? k : k + '.' + cfg.craft) + Scores.suffix(); // scores are kept per aircraft
-  const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Rudder and nosewheel</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>T G</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
-  const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
+  const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Yaw (rudder) left, right</dd><dt>N</dt><dd>World map</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>T G</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
+  const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Yaw</dt><dd>Slide to swing the nose left or right</dd><dt>Small map</dt><dd>Tap for the world map and waypoints</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
 
   const DOGKEYS = '<dl><dt>↓ ↑ ← →</dt><dd>Steer</dd><dt>Space</dt><dd>Fire</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>B</dt><dd>Airbrake</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>', DOGTOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Hold Fire, set the throttle</dd><dt>Brake</dt><dd>Airbrake, to turn tighter</dd></dl>';
 
   // ---------- layout ----------
   let touch = matchMedia('(pointer:coarse)').matches;
   let ready = false, renderer, scale = 1;
-  const cam = new THREE.PerspectiveCamera(60, 1, .5, 70000);
+  const cam = new THREE.PerspectiveCamera(60, 1, .5, 200000);
   function layout() {
     const b = document.body, tall = innerHeight > innerWidth * 1.05;
     b.classList.toggle('touch', touch); b.classList.toggle('tall', tall); b.classList.toggle('wide', !tall);
@@ -51,7 +56,8 @@
   // ---------- game state ----------
   let state = 'menu', s, camMode = 0, t = 0, ringAt = 0, clock = 0, flown = false, bounces = 0, endT = 0, coach = 0, lastTouch = null;
   let wind = [0, 0, 0], look = { yaw: 0, pitch: 0, hold: 0 };
-  const field = () => { const f = fields.find(f => f.id === cfg.field); return f && (!f.water || K().floats) ? f : fields[0]; }; // only seaplanes can use the water
+  const fits = f => f.water ? !!K().floats : f.len >= (K().run || 0); // only seaplanes can use the water, and jumbos need a long runway
+  const field = () => fields.find(f => f.id === cfg.field && fits(f)) || fields.find(fits);
   const face = d => String(Math.round(d) % 360 || 360).padStart(3, '0') + '°', runway = f => (f.water ? 'Water lane ' : 'Runway ') + f.num;
   const armed = () => !!duel || Net.room?.m === 'fight';
   const COURSE = [[700, -2100, 130], [-150, -3700, 120], [-1500, -5100, 150], [-3300, -5100, 140], [-4900, -4100, 110], [-5700, -2600, 60], [-5100, -900, 60], [-3500, 500, 90], [-1700, 1900, 80], [-300, 3400, 70], [1500, 3500, 60], [2900, 1900, 80], [2500, 100, 95]]
@@ -60,7 +66,7 @@
   // Takeoff and landing: gates round the airfield as [along, across, height above it], measured from the runway centre.
   // Stonehook has a mountain beyond its far end, so there you leave and come back over the low side.
   function circuit(f) {
-    const L = f.len / 2, k = f.id === 'lantern' || f.id === 'intl' ? -1 : 1, z = K().loop; // faster aircraft get a wider circuit
+    const L = f.len / 2, k = f.id === 'lantern' || f.big ? -1 : 1, z = K().loop; // faster aircraft get a wider circuit
     const g = f.id === 'stonehook' ? [[-700, 0, 85], [-1700, -400, 140], [-2800, -750, 170], [-3300, -350, 170], [-2300, 0, 135], [-1300, 0, 80]]
       : [[700, 0, 75], [1250, k * 750, 150], [0, k * 1300, 200], [-1300, k * 1250, 190], [-2000, k * 600, 140], [-1300, 0, 80]];
     for (const q of g) { q[0] = q[0] * z + Math.sign(q[0]) * L; q[1] *= z; q[2] *= z; }
@@ -75,7 +81,8 @@
     const f = field(); t = clock = ringAt = bounces = endT = coach = 0; flown = false; lastTouch = null; look.yaw = look.pitch = 0;
     acc = 0; camQ = null; flyby = null;
     const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id); duel = arena = null; Scene3.setFoe(null); Scene3.tracers([]); $('bFire').hidden = demo || cfg.mode !== 'dog' && Net.room?.m !== 'fight'; if (!demo) Net.craft(id); $('bFlap').hidden = !$('bFire').hidden;
-    if (demo) { s = make(2500, 330, 2600, -20, Math.min(k.cruise, 105), k.level / 100); wind = [0, 0, 0]; Scene3.setRings([]); return; }
+    World.use(demo || ['rings', 'dog'].includes(cfg.mode) || Net.room?.m === 'fight' ? 0 : f.c);
+    if (demo) { s = make(2500, 330, 2600, -20, Math.min(k.cruise, 105), k.level / 100); wind = [0, 0, 0]; Scene3.setRings([]); Scene3.arrive(s.p); return; }
     // A breeze blows partly across the runway
     const a = (f.hdg + 55) * Math.PI / 180; wind = cfg.wind === 'breeze' ? [-Math.sin(a) * 5.5, 0, Math.cos(a) * 5.5] : [0, 0, 0];
     course = cfg.mode === 'rings' ? COURSE : cfg.mode === 'circuit' ? circuit(f) : []; hits = swerve = 0; leftTar = false;
@@ -90,10 +97,10 @@
       s = make(f.x + f.dx * d + f.rx * c, Math.max(f.elev, 0) + 330, f.z + f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
     else { const n = cfg.mode === 'multi' && Net.room ? Net.room.slot : 0, d = back * (f.len / 2 - 40 - Math.ceil(n / 2) * 45), c = n ? (n % 2 ? 1 : -1) * f.wid * .22 : 0; // in company, line up in a staggered row
       s = make(f.x - f.dx * d + f.rx * c, f.water ? k.wl : f.elev + k.h + .02, f.z - f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); if (f.water) { s.gear = 0; s.gearDown = false; } gearWas = s.gearDown; }
-    setThr(s.thr); flapLabel();
+    setThr(s.thr); flapLabel(); Scene3.arrive(s.p); headTo = -1;
   }
   function setState(n) {
-    state = n; document.body.classList.toggle('in-menu', n === 'menu'); $('shade').hidden = n !== 'card'; if (n !== 'fly') { hint(''); $('marker').hidden = true; held.clear(); }
+    if (n !== state) Atlas.close(); state = n; document.body.classList.toggle('in-menu', n === 'menu'); $('shade').hidden = n !== 'card'; if (n !== 'fly') { hint(''); $('marker').hidden = true; held.clear(); }
     layout();
   }
   function card(title, body, buttons) {
@@ -105,7 +112,7 @@
   const pause = () => { if (state === 'fly' && Net.room) return roomCard(); if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
 
   $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
-  const showOpts = () => { $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; const wet = $('field-coral'); wet.closest('label').hidden = !K().floats; if (!K().floats && cfg.field === 'coral') { cfg.field = 'maren'; $('field-maren').checked = true; } $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free' && cfg.mode !== 'multi'; $('about').textContent = K().about; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
+  const showOpts = () => { const slow = !!K().run; for (const m of ['rings', 'dog']) $('mode-' + m).closest('label').hidden = slow; if (slow && ['rings', 'dog'].includes(cfg.mode)) { cfg.mode = 'free'; $('mode-free').checked = true; } /* jumbos turn too wide for the ring course and dogfights */ $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; fieldList(); $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free' && cfg.mode !== 'multi'; $('about').textContent = K().about; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
   $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); if (cfg.mode === 'multi') openRooms(); else again(); });
 
   // ---------- pilots and scores ----------
@@ -168,7 +175,7 @@
   async function enter(code, make) {
     if (joining) return; code = String(code).trim().toUpperCase(); if (!Net.valid(code)) return openRooms(TROUBLE.code); joining = true; Net.unwatch();
     sheet(make ? 'Starting a room' : 'Joining', [el('p', { textContent: 'Connecting…' })], []);
-    try { await Net.join(code, { n: Scores.me, c: cfg.craft }, make); cfg.mode = 'multi'; $('mode-multi').checked = true; showOpts(); store.set('cfg', cfg); again(); if (make && !make.o) roomCard(); else say(make ? 'Your open room is ready. Others can join any time.' : Net.room.m === 'fight' ? 'You are in. Everyone is a target.' : 'You are in. Look for the names in the sky.', 5); }
+    try { await Net.join(code, { n: Scores.me, c: cfg.craft }, make); cfg.mode = 'multi'; $('mode-multi').checked = true; showOpts(); store.set('cfg', cfg); meet = !make; again(); if (make && !make.o) roomCard(); else say(make ? 'Your open room is ready. Others can join any time.' : Net.room.m === 'fight' ? 'You are in. Everyone is a target.' : 'You are in. Look for the names in the sky.', 5); }
     catch (e) { if (!TROUBLE[e.message]) console.error(e); openRooms(TROUBLE[e.message] || 'Could not join. Try again in a moment.'); } finally { joining = false; }
   }
   function roomCard(note) {
@@ -188,10 +195,13 @@
   addEventListener('pageshow', e => { if (e.persisted && ready && state !== 'menu' && cfg.mode === 'multi' && !Net.room) { toMenu(); openRooms('You left the room when you went to another page.'); } });
 
   // Everyone else in the room, as they are drawn this frame
-  let crew = [], tagEls = new Map();
+  let crew = [], tagEls = new Map(), meet = false;
   function company(dt) {
     const T = Net.now(); crew = Net.room ? [...Net.peers.values()].filter(p => p.buf.length && T - p.seen < 6).map(p => { const x = Net.sample(p, T); return Object.assign(x, { id: p.id, n: p.n }); }) : [];
     for (const p of crew) { const peer = Net.peers.get(p.id); if (p.crashed && !peer.fell && state === 'fly') { boom(p.p, p.v); if (Math.hypot(p.p[0] - s.p[0], p.p[2] - s.p[2]) < 2500) Sound.burst(120, 1.2, .5); } peer.fell = !!p.crashed; }
+    if (meet && crew.length) { // join in where the others are
+      meet = false; if (Net.room?.m === 'fly' && s.ground) { const at = World.here(crew[0]), f = fields.filter(f => !f.twin && fits(f)).map(f => [World.course(at, World.place(f)).d, f]).sort((a, b) => a[0] - b[0])[0][1]; if (f.c !== field().c) { cfg.field = f.id; $('field').value = f.id; begin(); say(`Starting at ${f.name}, near ${crew[0].n}.`, 5); } }
+    }
     if (Net.room) Net.send(s, arena ? arena.hp : 100, inp.fire && !!arena);
     if (!arena) return;
     const ev = Arena.step(arena, s, crew, inp.fire && state === 'fly', dt); if (ev.shot) Sound.burst(700, .09, .5); if (ev.theirs) Sound.burst(420, .09, .15);
@@ -202,7 +212,7 @@
   function tags(w, h) { // names over the other aircraft
     const seen = new Set(); for (const p of crew) {
       if (p.crashed || p === arena?.target) continue; // the target already has its marker
-      const v = V(p.p); v.y += K().cam * .1 + 4; const d = v.distanceTo(cam.position); v.applyMatrix4(cam.matrixWorldInverse); if (v.z > 0) continue; v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+      const v = V(p.p); v.y += K().cam * .1 + 4; const d = v.distanceTo(cam.position); Scene3.bend(v, cam.position).applyMatrix4(cam.matrixWorldInverse); if (v.z > 0) continue; v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
       seen.add(p.id); let e = tagEls.get(p.id); if (!e) { tagEls.set(p.id, e = el('div', { className: 'tag' })); $('view').append(e); }
       const t = `${p.n}  ${d < 950 ? Math.round(d / 50) * 50 + ' m' : (d / 1000).toFixed(1) + ' km'}`; if (e.textContent !== t) e.textContent = t; e.style.transform = `translate(${(v.x + 1) / 2 * w}px,${(1 - v.y) / 2 * h}px) translate(-50%,-100%)`; e.classList.toggle('foe', !!arena);
     }
@@ -225,7 +235,7 @@
   const flap = d => { if (!K().lift[2]) return; s.flap = d ? clamp(s.flap + d, 0, 3) : (s.flap + 1) % 4; flapLabel(); };
   function setThr(v) { s.thr = clamp(v, 0, 1); const p = Math.round(s.thr * 100), e = $('thr'); e.querySelector('b').textContent = p; e.setAttribute('aria-valuenow', p); e.querySelector('i').style.top = `calc(24px + (100% - 74px) * ${1 - s.thr})`; }
   const KEYMAP = {
-    KeyF: () => flap(1), KeyV: () => flap(-1), KeyC: () => nextCam(), KeyM: () => $('bSound').click(), KeyR: again, KeyP: pause, Escape: pause,
+    KeyF: () => flap(1), KeyV: () => flap(-1), KeyC: () => nextCam(), KeyN: openMap, KeyM: () => $('bSound').click(), KeyR: again, KeyP: pause, Escape: pause,
     KeyT: () => { s.trim = clamp(s.trim + .02, -.4, .4); }, KeyG: () => { s.trim = clamp(s.trim - .02, -.4, .4); }
   };
   const inFlight = new Set(); // keys pressed while flying: letting one go must not press a button on a card that has just opened
@@ -263,6 +273,9 @@
   let lx = 0, ly = 0, zoom = 1;
   drag($('gl'), e => { lx = e.clientX; ly = e.clientY; look.hold = 1; }, e => { look.yaw -= (e.clientX - lx) * .006; look.pitch = clamp(look.pitch + (e.clientY - ly) * .005, -1.2, 1.3); lx = e.clientX; ly = e.clientY; }, () => { look.hold = 0; });
   $('gl').addEventListener('wheel', e => { zoom = clamp(zoom * Math.exp(e.deltaY * .001), .6, 3); }, { passive: true });
+  // Rudder: slide left or right, springs back to the middle
+  let rud = 0, rx = 0; const rk = $('rud').firstElementChild, moveRud = e => { const R = ($('rud').clientWidth - 40) / 2; rud = clamp((e.clientX - rx) / R, -1, 1); rk.style.transform = `translateX(${rud * R}px)`; };
+  drag($('rud'), e => { const b = $('rud').getBoundingClientRect(), c = b.left + b.width / 2; rx = Math.abs(e.clientX - c) < 24 ? e.clientX : c; $('rud').classList.add('on'); moveRud(e); }, moveRud, () => { rud = 0; rk.style.transform = ''; $('rud').classList.remove('on'); });
   let fireBtn = false; drag($('bFire'), () => { fireBtn = true; $('bFire').classList.add('on'); }, () => { }, () => { fireBtn = false; $('bFire').classList.remove('on'); });
   drag($('bBrake'), () => { brakeBtn = true; $('bBrake').classList.add('on'); }, () => { }, () => { brakeBtn = false; $('bBrake').classList.remove('on'); });
   $('bFlap').onclick = () => flap(0); $('bPause').onclick = pause;
@@ -292,7 +305,7 @@
     const analog = stick.x || stick.y;
     x = clamp(x + soft(stick.x), -1, 1); y = clamp(y + soft(stick.y) * sgn, -1, 1);
     const go = (a, b, up) => a + clamp(b - a, -dt * up, dt * up), rate = analog ? 9 : 2.8;
-    inp.x = go(inp.x, x, x ? rate : 5); inp.y = go(inp.y, y, y ? rate : 5); inp.r = go(inp.r, r, 3.5);
+    inp.x = go(inp.x, x, x ? rate : 5); inp.y = go(inp.y, y, y ? rate : 5); r = clamp(r + rud, -1, 1); inp.r = go(inp.r, r, 3.5);
     inp.steer = clamp(inp.r + inp.x, -1, 1); if (s.ground && !r) inp.r = go(inp.r, inp.x * .6, 3.5);
     inp.brake = br ? 1 : cfg.hands === 'assist' && s.ground && s.thr < .03 ? .7 : 0;
     const th = k('KeyW', 'KeyS'); if (th) setThr(s.thr + th * dt * .55);
@@ -314,8 +327,8 @@
     }
     function tick(live) {
       if (!ac) return; const T = ac.currentTime, set = (p, v) => p.setTargetAtTime(v, T, .06), r = s.rpm, a = live && !s.crashed;
-      const k = K(), jet = k.snd === 'jet', ab = jet && r > .9 ? 1 : 0, hz = k.pitchHz, inn = camMode === 1 ? .6 : 1;
-      if (jet) { set(eng.frequency, 260 + r * 520); set(sub.frequency, 131 + r * 262); set(filt.frequency, 700 + r * 900); set(eg.gain, a ? .018 + r * .02 : 0); }
+      const k = K(), fan = k.snd === 'fan', jet = k.snd === 'jet' || fan, ab = jet && !fan && r > .9 ? 1 : 0, hz = k.pitchHz, inn = camMode === 1 ? .6 : 1;
+      if (jet) { const f = fan ? .55 * hz : 1; set(eng.frequency, (260 + r * 520) * f); set(sub.frequency, (131 + r * 262) * f); set(filt.frequency, 700 + r * 900); set(eg.gain, a ? .018 + r * .02 : 0); }
       else { set(eng.frequency, (24 + r * 62) * hz); set(sub.frequency, (12.2 + r * 31) * hz * (k.snd === 'turbo' ? 3.02 : 1)); set(filt.frequency, 170 + r * 620 + (camMode === 1 ? 0 : 160)); set(eg.gain, a ? .13 + r * .2 : 0); }
       set(rf.frequency, jet ? 240 + r * 700 + ab * 500 : 500); set(rg.gain, a ? inn * (jet ? .12 + r * .6 + ab * .5 : k.snd === 'turbo' ? .05 + r * .1 : 0) : 0);
       set(wf.frequency, 300 + Math.min(s.ias, 160) * 9); set(wg.gain, a ? Math.min((s.ias / 75) ** 2 * .22, .4) : 0); set(hg.gain, a && s.stall ? .06 : 0);
@@ -400,7 +413,7 @@
   let gearWas = 1, machWas = 0;
   function extras() { // gear calls, vapour and the sound barrier
     const k = K(); if ((k.vGear || k.floats) && !s.ground && s.gearDown !== gearWas) say(s.gearDown ? 'Wheels coming down' : 'Wheels up', 1.8); gearWas = s.gearDown;
-    if (!k.jet || s.crashed) return;
+    if (!k.jet || k.run || s.crashed) return;
     if (s.mach >= 1 && machWas < 1) { say('Through the sound barrier', 2.5); Sound.burst(70, 1.6, 1); for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, w = Flight.rot(s.q, [Math.cos(a) * 5, Math.sin(a) * 4, 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: 1, vx: s.v[0] * .96, up: s.v[1] * .96, vz: s.v[2] * .96, size: 3, grow: 9, life: .6, a: .4, c: [1, 1, 1] }); } }
     machWas = s.mach;
     if (s.g > 3.6) for (const x of [-6.6, 6.6, -2.5, 2.5]) { const w = Flight.rot(s.q, [x, .5, Math.abs(x) > 3 ? 3 : 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: .3, vx: s.v[0] * .25, up: s.v[1] * .25, vz: s.v[2] * .25, size: Math.abs(x) > 3 ? .5 : 1.8, grow: 2, life: .55, a: Math.min((s.g - 3.6) * .12, .35), c: [1, 1, 1] }); }
@@ -482,16 +495,16 @@
     const info = $('info'); info.hidden = !course.length && !Net.room; if (Net.room) { info.firstChild.textContent = arena ? `${Net.room.k} down, ${arena.lost} lost` : Net.room.code; info.lastChild.textContent = `${arena ? Net.room.code + ', ' : ''}${Net.peers.size + 1} ${Net.peers.size ? 'players' : 'player'}`; }
     if (cfg.mode === 'circuit') { info.firstChild.textContent = !flown ? 'Takeoff' : ringAt < 6 ? `Gate ${ringAt + 1}` : 'Landing'; info.lastChild.textContent = !flown ? `${runway(field())}, ${face(field().hdg)}` : `${hits} of 6 flown`; }
     if (cfg.mode === 'rings') { info.firstChild.textContent = time(ringAt ? t - clock : 0); info.lastChild.textContent = `Ring ${Math.min(ringAt + 1, COURSE.length)} of ${COURSE.length}`; }
-    const mate = arena?.target, foe = mate ? { x: mate.p[0], y: mate.p[1], z: mate.p[2] } : duel && duel.him > 0 ? { x: duel.foe.p[0], y: duel.foe.p[1], z: duel.foe.p[2] } : null, f = field(), th = foe || (course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null);
+    const mate = arena?.target, foe = mate ? { x: mate.p[0], y: mate.p[1], z: mate.p[2] } : duel && duel.him > 0 ? { x: duel.foe.p[0], y: duel.foe.p[1], z: duel.foe.p[2] } : null, f = field(), aim = foe || (course[ringAt] || (cfg.mode === 'land' || cfg.mode === 'circuit') && !lastTouch ? course[ringAt] || { x: f.x - f.dx * (f.len / 2 - 190), y: f.elev, z: f.z - f.dz * (f.len / 2 - 190) } : null), wp = aim ? null : nextStop(), th = aim || wp;
     const mk = $('marker'); mk.hidden = !th || !!s.crashed;
     if (th && !mk.hidden) {
-      const v = new THREE.Vector3(th.x, th.y, th.z), d = v.distanceTo(cam.position), w = $('view').clientWidth, h = $('view').clientHeight; v.applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
+      const v = new THREE.Vector3(th.x, th.y, th.z), d = wp ? wp.d : v.distanceTo(cam.position), w = $('view').clientWidth, h = $('view').clientHeight; Scene3.bend(v, cam.position).applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
       let x = v.x * (behind ? -1 : 1), y = v.y * (behind ? -1 : 1); const off = behind || Math.abs(x) > .88 || Math.abs(y) > .8; let rot = 0;
       if (off) { const k = Math.max(Math.abs(x) / (touch ? w < h * 1.05 ? .3 : .62 : .82), Math.abs(y) / .5, 1e-4); rot = Math.atan2(x * w, y * h) - Math.PI / 4; x /= k; y /= k; }
       mk.classList.toggle('off', off); mk.style.transform = `translate(${(x + 1) / 2 * w}px,${(1 - y) / 2 * h}px)`; mk.firstChild.style.transform = off ? `rotate(${rot}rad)` : ''; mk.firstChild.style.display = !off && d < 500 && !foe ? 'none' : '';
-      mk.lastChild.textContent = d < 500 && !off && !foe ? '' : `${mate ? mate.n : foe ? 'Enemy' : cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : runway(f)}  ${(d / 1000).toFixed(1)} km`;
+      mk.lastChild.textContent = wp ? wp.text : d < 500 && !off && !foe ? '' : `${mate ? mate.n : foe ? 'Enemy' : cfg.mode === 'rings' ? 'Ring ' + (ringAt + 1) : course[ringAt] ? 'Gate ' + (ringAt + 1) : runway(f)}  ${(d / 1000).toFixed(1)} km`;
     }
-    mk.classList.toggle('foe', !!foe); $('hp').hidden = !duel && !arena; $('hp').classList.toggle('solo', !!arena); tags($('view').clientWidth, $('view').clientHeight);
+    mk.classList.toggle('foe', !!foe); mk.classList.toggle('stop', !!wp); $('hp').hidden = !duel && !arena; $('hp').classList.toggle('solo', !!arena); tags($('view').clientWidth, $('view').clientHeight);
     if (arena) $('hp').querySelector('i').style.transform = `scaleX(${arena.hp / 100})`;
     if (duel || arena?.target) {
       if (duel) { const bars = $('hp').querySelectorAll('i'); bars[0].style.transform = `scaleX(${duel.me / 100})`; bars[1].style.transform = `scaleX(${duel.him / 100})`; }
@@ -500,7 +513,7 @@
       put($('sight'), Dogfight.nose(s), live); put($('pip'), g ? g.dir : [0, 0, -1], live && reach < 1300); $('sight').classList.toggle('on', !!(arena || duel).guide);
     } else $('sight').hidden = $('pip').hidden = true;
     Scene3.rings.forEach((r, i) => { r.visible = i >= ringAt && i < ringAt + 4; r.material.color.set(i === ringAt ? '#ff3a22' : '#ffffff'); });
-    Hud.map(s, th, course, ringAt, crew.filter(p => !p.crashed).map(p => ({ x: p.p[0], z: p.p[2], foe: !!arena }))); Hud.gauges(s, K().dial);
+    Hud.map(s, mapGoal(th), course, ringAt, crew.filter(p => !p.crashed).map(p => ({ x: p.p[0], z: p.p[2], foe: !!arena }))); Hud.gauges(s, K().dial);
   }
 
   // ---------- main loop ----------
@@ -511,26 +524,59 @@
     const gust = cfg.wind === 'breeze' && state !== 'menu' ? Math.min(s.agl / 30, 1) : 0, n = k => World.noise(t * .55, k) * 1.6 * gust;
     env.wind = [wind[0] + n(3.3), n(7.7) * .9, wind[2] + n(11.1)];
     const before = s.p.slice(); acc += dt; while (acc >= 1 / 240) { Flight.step(s, inp, 1 / 240, env); acc -= 1 / 240; }
+    if (state !== 'menu') { const to = World.settle(s.p[0], s.p[2]); if (to !== World.chart) moveChart(to, before); }
     if (Net.room) company(dt); else if (crew.length) crew = [];
     if (state === 'fly') rules(dt, before);
   }
+  // Cross to another flat chart of the globe: everything that has a position goes along, and nothing should be seen to move
+  function moveChart(to, before) {
+    const from = World.chart, go = o => World.carry(o, from, to), pt = v => { const o = { p: [v.x, v.y, v.z] }; go(o); v.x = o.p[0]; v.z = o.p[2]; };
+    const was = [...s.p], turn = go(s); s.line += turn; s.hdg += turn; before.splice(0, 3, ...go2(before)); if (camQ) camQ.premultiply(new THREE.Quaternion().setFromAxisAngle(Y, -turn)); if (flyby) pt(flyby); pt(cam.position);
+    World.spin(wind, turn); for (const g of course) { pt(g); g.ry -= turn; } Scene3.rings.forEach((r, i) => { r.position.set(course[i].x, course[i].y, course[i].z); r.rotation.y = course[i].ry; });
+    if (duel) { go(duel.foe); duel.line += turn; duel.shots.length = 0; } if (arena) arena.shots.length = 0; for (const p of Net.peers.values()) for (const b of p.buf) go(b); if (lastTouch) lastTouch = null;
+    World.use(to); Scene3.rebase(from, to); function go2(p) { const o = { p: p.slice() }; go(o); return o.p; }
+  }
+  // ---------- waypoints ----------
+  // Stops you placed on the globe, in order, kept between visits: { p: direction from the planet's centre, n: name }
+  let route = store.get('route', []).filter(w => Array.isArray(w?.p) && w.p.length === 3 && w.p.every(Number.isFinite)).slice(0, 20).map(w => ({ p: w.p, n: String(w.n).slice(0, 40) })), stopAt = null, headTo = -1;
+  // The world map. Flying alone it holds the flight; in a room the others carry on, and so do you.
+  const heading = o => { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(...o.q)); return Math.atan2(f.x, -f.z) - World.north(o.p[0], o.p[2]); };
+  function openMap() {
+    if (state !== 'fly') return; held.clear(); inFlight.clear();
+    Atlas.show({ me: () => ({ p: World.here(s), a: heading(s) }), others: () => crew.filter(c => !c.crashed).map(c => ({ p: World.here(c), a: heading(c), n: c.n })), route, changed: () => { saveRoute(); }, closed: () => { last = performance.now(); } });
+  }
+  function pickField() {
+    const c = Craft[cfg.craft], can = f => f.water ? !!c.floats : f.len >= (c.run || 0), close = () => $('mMap').focus({ preventScroll: true });
+    Atlas.show({ route: [], pick: can, at: World.place(fields.find(f => f.id === cfg.field)), why: f => f.water ? `${f.name} is on water. Choose a seaplane for that.` : `The runway at ${f.name} is too short for this aircraft.`, chosen: f => { $('field').value = f.id; $('field').dispatchEvent(new Event('change', { bubbles: true })); Atlas.close(); }, closed: close });
+  }
+  $('map').onclick = openMap; $('mMap').onclick = pickField;
+  const saveRoute = () => store.set('route', route), far = d => d < 950 ? Math.round(d / 50) * 50 + ' m' : d < 9950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 1000) + ' km';
+  const eta = d => { const v = Math.hypot(s.v[0], s.v[2]); if (v < 20) return ''; const m = d / v / 60; return m < 1 ? 'under 1 min' : m < 90 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h'; };
+  function nextStop() {
+    if (!route.length || cfg.mode !== 'free' && cfg.mode !== 'multi' || armed()) return null; const w = route[0], me = World.here(s), g = World.course(me, w.p);
+    if (g.d < Math.max(700, s.ias * 6) && !s.ground) { route.shift(); saveRoute(); Sound.chime(620); say(`Reached ${w.n}.${route.length ? ` Next: ${route[0].n}.` : ''}`, 5); return nextStop(); }
+    const a = g.hdg + World.north(s.p[0], s.p[2]), near = Math.min(g.d, 9000), x = s.p[0] + Math.sin(a) * near, z = s.p[2] - Math.cos(a) * near;
+    return { x, z, y: g.d > 9000 ? s.p[1] : Math.max(height(x, z), 0) + 60, d: g.d, text: [w.n, far(g.d), eta(g.d)].filter(Boolean).join(', ') };
+  }
+  const mapGoal = th => th;
   function draw(dt) { camera(dt); Scene3.others(crew, dt); if (arena) Scene3.tracers(arena.shots, cam.position); if (duel) { Scene3.poseFoe(duel.foe, dt); Scene3.tracers(duel.shots, cam.position); } Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
   function frame(now) {
     requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = clamp(raw, 0, .1); last = now;
+    if (Atlas.open) { Atlas.draw(); if (state === 'fly' && Net.room) advance(dt); return Sound.tick(state === 'fly' && !!Net.room); }
     if (state !== 'card' || Net.room) { advance(dt); if (state === 'fly') overlay(); } draw(state === 'card' && !Net.room ? 0 : dt); Sound.tick(state === 'fly');
     if (raw < .2) { slow += raw; if (++frames === 50) { if (slow / 50 > .024 && scale > .55) { scale *= .85; layout(); } frames = slow = 0; } } // trade sharpness for a steady frame rate
   }
 
   function boot(old) {
     try { renderer = Scene3.init($('gl'), touch); } catch (e) { console.error(e); $('fly').textContent = '3D graphics are not available'; $('lead').textContent = 'This browser could not start WebGL. Try another browser, or turn on hardware acceleration.'; return; }
-    ready = true; Hud.makeMap(); if (old?.cfg) Object.assign(cfg, old.cfg); for (const [k] of OPTS) { const e = $(k + '-' + cfg[k]); if (e) e.checked = true; } Scene3.setLook(cfg.look); showOpts(); begin(true); layout();
-    if (old?.s?.craft && old.state === 'fly' && cfg.mode !== 'dog' && cfg.mode !== 'multi') { begin(); s = old.s; ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
+    ready = true; if (old?.cfg) Object.assign(cfg, old.cfg); for (const [k] of OPTS) { const e = $(k + '-' + cfg[k]); if (e && k !== 'field') e.checked = true; } Scene3.setLook(cfg.look); showOpts(); begin(true); layout();
+    if (old?.s?.craft && old.state === 'fly' && cfg.mode !== 'dog' && cfg.mode !== 'multi') { begin(); World.use(old.chart || 0); s = old.s; Scene3.arrive(s.p); ({ ringAt, clock, t, flown } = old); hits = old.hits || 0; swerve = old.swerve || 0; leftTar = !!old.leftTar; setThr(s.thr); flapLabel(); setState('fly'); pause(); }
     $('fly').disabled = false; $('fly').textContent = 'Fly'; arrived(); last = performance.now(); requestAnimationFrame(frame);
-    window.claude?.hot?.snapshot?.(() => ({ cfg, s, state: state === 'card' && !s.crashed && $('cTitle').textContent === 'Paused' ? 'fly' : state, ringAt, clock, t, flown, hits, swerve, leftTar }));
+    window.claude?.hot?.snapshot?.(() => ({ cfg, s, state: state === 'card' && !s.crashed && $('cTitle').textContent === 'Paused' ? 'fly' : state, ringAt, clock, t, flown, hits, swerve, leftTar, chart: World.chart }));
   }
   // Say what went wrong on screen, since most players cannot open a console
   addEventListener('error', e => { if (e.message && e.message !== 'Script error.') { $('hint').hidden = false; $('lead').textContent = $('hint').textContent = 'Something broke: ' + e.message + ' (' + String(e.filename).split('/').pop().slice(0, 30) + ':' + e.lineno + ', ' + cfg.craft + ')'; } });
   const start = d => boot(d ?? {});
-  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; } };
+  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get gl() { return renderer; }, get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; }, look: (y, p) => { look.yaw = y; look.pitch = p; } };
   setTimeout(() => window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data), 30);
 }

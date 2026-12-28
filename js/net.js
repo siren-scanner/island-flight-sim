@@ -10,14 +10,14 @@ const Net = (() => {
   // ---------- one aircraft as a short line of numbers ----------
   function pack(s, t, hp, fire) {
     const r = (v, k) => Math.round(v * k) / k;
-    return [Math.round(t * 1000), ...s.p.map(v => r(v, 10)), ...s.q.map(v => Math.round(v * 1000)), ...s.v.map(v => r(v, 10)), ...[s.rpm, s.ctl.x, s.ctl.y, s.ctl.r, s.gear, s.air].map(v => Math.round(v * 50)), r(s.flapPos, 10), s.ground ? 1 : 0, Math.ceil(hp), fire ? 1 : 0, Math.max(CRASH.indexOf(s.crashed || ''), 0)].join();
+    return [Math.round(t * 1000), ...s.p.map(v => r(v, 10)), ...s.q.map(v => Math.round(v * 1000)), ...s.v.map(v => r(v, 10)), ...[s.rpm, s.ctl.x, s.ctl.y, s.ctl.r, s.gear, s.air].map(v => Math.round(v * 50)), r(s.flapPos, 10), s.ground ? 1 : 0, Math.ceil(hp), fire ? 1 : 0, Math.max(CRASH.indexOf(s.crashed || ''), 0), World.chart].join();
   }
   function unpack(line) { // null for anything that is not a sensible aircraft
     if (typeof line !== 'string' || line.length > 200) return null;
-    const a = line.split(',').map(Number); if (a.length !== 22 || !a.every(Number.isFinite)) return null;
+    const a = line.split(',').map(Number); if (a.length !== 23 || !World.charts[a[22]] || !a.every(Number.isFinite)) return null;
     const q = a.slice(4, 8), n = Math.hypot(...q); if (n < 500 || n > 1500 || Math.abs(a[1]) > 200000 || Math.abs(a[2]) > 40000 || Math.abs(a[3]) > 200000 || Math.hypot(...a.slice(8, 11)) > 900) return null;
     const u = v => clamp(v / 50, -1, 1);
-    return { t: a[0] / 1000, p: a.slice(1, 4), q: q.map(v => v / n), v: a.slice(8, 11), rpm: clamp(a[11] / 50, 0, 1), ctl: { x: u(a[12]), y: u(a[13]), r: u(a[14]) }, gear: clamp(a[15] / 50, 0, 1), air: clamp(a[16] / 50, 0, 1), flapPos: clamp(a[17], 0, 3), ground: !!a[18], hp: clamp(a[19], 0, 100), fire: !!a[20], crashed: CRASH[a[21]] || null };
+    const o = { t: a[0] / 1000, p: a.slice(1, 4), q: q.map(v => v / n), v: a.slice(8, 11), rpm: clamp(a[11] / 50, 0, 1), ctl: { x: u(a[12]), y: u(a[13]), r: u(a[14]) }, gear: clamp(a[15] / 50, 0, 1), air: clamp(a[16] / 50, 0, 1), flapPos: clamp(a[17], 0, 3), ground: !!a[18], hp: clamp(a[19], 0, 100), fire: !!a[20], crashed: CRASH[a[21]] || null }; World.carry(o, a[22], World.chart); return o; // each aircraft says which chart its position is on
   }
 
   // ---------- smoothing ----------

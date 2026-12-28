@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Flight sim">
 <meta name="theme-color" content="#0c3442">
 <title>Island flight sim</title>
-<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, a stunt biplane, a twin-propeller airliner, an F-22 jet or seaplanes that land on water over an island chain with an international airport: tour freely, race a ring course, score a landing, fly a circuit, or dogfight the computer. Pilots have names and share a scoreboard by link. It has thumb-stick and throttle touch controls, keyboard and gamepad support, dials, a map, full screen, and day, golden hour and night. Also: airplane game, fighter jet, plane simulator.">
+<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, stunt biplane, airliner, two jumbo jets, an F-22 or seaplanes over a round planet with continents, islands and polar ice. Tour freely with waypoints on a globe map, race a ring course, score a landing, fly a circuit, or dogfight the computer. Pilots have names and share scores by link. Touch, keyboard and gamepad controls, yaw slider, dials, full screen, day and night. Also: airplane game, fighter jet, plane simulator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=d1b0353f">
+<link rel="stylesheet" href="style.css?v=868d75bb">
 </head>
 <body class="in-menu">
 <main id="view">
@@ -23,7 +23,7 @@
     <div id="hp" hidden><span>You</span><u><i></i></u><span>Enemy</span><u><i></i></u></div>
     <p id="hint" role="status" hidden></p>
     <div id="side">
-      <canvas id="map" aria-label="Map of the islands"></canvas>
+      <canvas id="map" role="button" aria-label="Open the world map"></canvas>
       <div id="btns"><button id="bPause">Pause</button><button id="bCam">View</button><button id="bSound">Sound on</button><button id="bFull" hidden>Full screen</button></div>
     </div>
   </div>
@@ -31,12 +31,12 @@
 <section id="panel" aria-label="Controls">
   <div id="thr" role="slider" tabindex="0" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><u></u><i><b>0</b></i><span>Throttle</span></div>
   <canvas id="gauges" aria-label="Flight instruments"></canvas>
-  <div id="levers"><button id="bFire" hidden>Fire</button><button id="bFlap">Flaps up</button><button id="bBrake">Brake</button></div>
+  <div id="levers"><button id="bFire" hidden>Fire</button><button id="bFlap">Flaps up</button><button id="bBrake">Brake</button><div id="rud" role="slider" aria-label="Yaw, the rudder" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><i>Yaw</i><span></span></div></div>
   <div id="stick" aria-label="Control stick"><i></i></div>
 </section>
 <form id="menu">
   <h1>Island flight sim</h1>
-  <p id="lead">Six aircraft, an international airport and a lot of open water.</p>
+  <p id="lead">Eight aircraft and a whole planet to explore.</p>
   <button id="mFull" type="button" hidden>Full screen</button>
   <div id="who"><button id="bWho" type="button">Add your name</button><button id="bScores" type="button">Scores</button></div>
   <div id="opts"></div>
@@ -44,19 +44,27 @@
   <p id="fullTip" hidden></p>
   <button id="fly" class="go" disabled>Building the islands…</button>
 </form>
+<div id="atlas" role="dialog" aria-label="World map" hidden>
+  <canvas id="aGround"></canvas><canvas id="aTop" aria-label="Globe. Drag to spin it, tap to add a waypoint."></canvas>
+  <div id="aHead"><p id="aWhere" role="status"></p><button type="button" id="aClose">Close</button></div>
+  <div id="aZoom"><button type="button" id="aIn" aria-label="Zoom in">+</button><button type="button" id="aOut" aria-label="Zoom out">−</button><button type="button" id="aMe">Find me</button></div>
+  <div id="aFoot"><p id="aTip"></p><button type="button" id="aClear" hidden>Clear all</button><ol id="aList"></ol></div>
+</div>
 <div id="shade" hidden><div id="card" role="dialog" aria-labelledby="cTitle"><h2 id="cTitle"></h2><div id="cBody"></div><div id="cBtns"></div></div></div>
 <script src="js/three.min.js?v=d3e51b93"></script>
-<script src="js/terrain.js?v=83fcc678"></script>
-<script src="js/craft.js?v=2fb3111e"></script>
-<script src="js/flight.js?v=5af40808"></script>
-<script src="js/dogfight.js?v=45567ce2"></script>
+<script src="js/terrain.js?v=13613928"></script>
+<script src="js/craft.js?v=a753b064"></script>
+<script src="js/flight.js?v=eb6fd586"></script>
+<script src="js/dogfight.js?v=762316d5"></script>
 <script src="js/online.js?v=b495fac4"></script>
 <script src="js/arena.js?v=646ad75a"></script>
-<script src="js/scores.js?v=dc4145ec"></script>
-<script src="js/net.js?v=220e93e0"></script>
-<script src="js/models.js?v=09f08f8f"></script>
-<script src="js/scene.js?v=ba258e20"></script>
-<script src="js/hud.js?v=cfab2c8d"></script>
-<script src="js/main.js?v=d5b73981"></script>
+<script src="js/scores.js?v=5aa9579d"></script>
+<script src="js/net.js?v=6ca73eea"></script>
+<script src="js/models.js?v=ea2d2843"></script>
+<script src="js/scene.js?v=47a6516c"></script>
+<script src="js/hud.js?v=c0a13533"></script>
+<script src="js/planet.js?v=a385f981"></script>
+<script src="js/atlas.js?v=d7fb9ebc"></script>
+<script src="js/main.js?v=e2927fa3"></script>
 </body>
 </html>

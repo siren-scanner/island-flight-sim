@@ -15,7 +15,7 @@ const Dogfight = (() => {
     hard: { about: 'Hard: tight turns, quick to break away, shoots well.', name: 'Hard', turn: 0.78, roll: 0.75, steep: 0.36, pace: 1, react: .8, spread: .013, rest: 1.4, dream: 0.1, hurts: 7, takes: 3.7, surge: 0.65, wide: 0.17, cone: .085, worth: .8 },
     ace: { about: 'Ace: flies the aircraft to its limits.', name: 'Ace', turn: 0.96, roll: 1, steep: 0.48, pace: 1.05, react: .35, spread: .009, rest: .8, dream: 0.04, hurts: 9, takes: 3.2, surge: 0.9, wide: 0.2, cone: .065, worth: 1 }
   };
-  const SIZE = { trainer: 6, biplane: 5, airliner: 13, f22: 9, seaplane: 6, boat: 13 };
+  const SIZE = { trainer: 6, biplane: 5, airliner: 13, f22: 9, seaplane: 6, boat: 13, jumbo: 26, superjumbo: 32 };
   const pace = K => Math.min(K.cruise, K.vref * 1.55); // fighting speed: slower than cruise in a jet, so turns stay tight
   const reach = K => clamp(K.cruise * 11, 620, 1100); // useful gun range for this aircraft's speed
 

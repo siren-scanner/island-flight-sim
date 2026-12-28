@@ -5,6 +5,7 @@
 //  top: the most lift its wing can make (F-22: vortex lift and vectored thrust keep it flying at angles that stall the others)
 //  stop: reverse thrust or drag chute, metres per second squared, with spoilers, while braking on the ground
 //  hand: what assisted handling allows. vr lift-off, vref landing, cruise and vGear in m/s. dial: speed scale in knots
+//  run: the shortest runway it can use, in metres
 //  floats: where the hull or floats meet the water, wl: height of the centre of mass when afloat, both for seaplanes
 const Craft = (() => {
   const legs = (M, x, y, zm, zn, main = .87) => { // springs that settle about 10 cm under the aircraft's own weight
@@ -68,6 +69,26 @@ const Craft = (() => {
       hand: { bank: .8, p: .7, q: .27, up: .32, al: .19, slow: 50 },
       vr: 52, vref: 57, cruise: 95, level: 55, down: 35, air: .6, vGear: 80, cam: 32, gate: 1.5, loop: 1.9, eye: [0, .95, -9.3], snd: 'turbo', pitchHz: 1.5,
       dial: { max: 320, step: 20, lab: [80, 160, 240], white: [80, 150], green: [100, 250], amber: [250, 290], red: [290, 320] }
+    },
+    jumbo: {
+      name: 'Jumbo jet', about: 'Jumbo jet: 250 tonnes, four engines and an upstairs. Made for crossing oceans. It needs a long runway and plenty of room to turn.',
+      M: 250000, S: 511, B: 60, C: 8.3, I: [3.3e7, 5e7, 1.9e7], aS: .28, h: 6.4, base: 25, side: .6, sched: 1, jet: 1, run: 2600,
+      lift: [.3, 5.2, .95], drag: [.019, .042, .07, .017, .06], wave: .06, push: (r, V) => r * 1.02e6 * (1 - Math.min(V, 340) / 850), taxi: 60000, spool: .55, stop: 2.6, takeoffFlap: 1,
+      pitch: [.045, 1.2, 24, .55], roll: [.48, .075], yaw: [.1, .18, .06],
+      wheels: legs(250000, 5.6, -6.5, 1.6, -23.4, .93), hull: [[-29.5, 2.2, 13], [29.5, 2.2, 13], [0, -1, -33], [0, -3.2, 0], [0, 5, -20], [0, 3, 20], [0, 14, 33], [-11, -4, -3], [11, -4, -3]], tail: [0, -.6, 29],
+      hand: { bank: .62, p: .38, q: .16, up: .27, al: .2, slow: 68 },
+      vr: 77, vref: 77, cruise: 170, level: 48, down: 26, air: .58, vGear: 108, cam: 88, gate: 3.4, loop: 4, eye: [0, 5.3, -30.4], snd: 'fan', pitchHz: 1,
+      dial: { max: 700, step: 50, lab: [100, 300, 500], white: [125, 230], green: [150, 560], amber: [560, 640], red: [640, 700] }
+    },
+    superjumbo: {
+      name: 'Super jumbo', about: 'Super jumbo: two full decks and 400 tonnes, the biggest airliner here. Calm and stately. Start every turn early.',
+      M: 400000, S: 845, B: 79.8, C: 11.5, I: [7.4e7, 1.2e8, 5e7], aS: .28, h: 7.4, base: 28, side: .6, sched: 1, jet: 1, run: 2600,
+      lift: [.3, 5.2, .95], drag: [.018, .04, .07, .016, .06], wave: .06, push: (r, V) => r * 1.55e6 * (1 - Math.min(V, 340) / 850), taxi: 90000, spool: .5, stop: 2.6, takeoffFlap: 1,
+      pitch: [.045, 1.2, 24, .55], roll: [.48, .07], yaw: [.1, .18, .06],
+      wheels: legs(400000, 6.4, -7.5, 1.8, -26.6, .93), hull: [[-39.3, 3.4, 15], [39.3, 3.4, 15], [0, -1, -34], [0, -3.8, 0], [0, 4.8, 0], [0, 17, 35], [-14, -4.8, -3], [14, -4.8, -3], [-26, -3.4, 4], [26, -3.4, 4]], tail: [0, -.4, 31],
+      hand: { bank: .58, p: .32, q: .14, up: .25, al: .2, slow: 68 },
+      vr: 77, vref: 76, cruise: 165, level: 48, down: 26, air: .58, vGear: 108, cam: 104, gate: 3.8, loop: 4.3, eye: [0, 1.6, -33.6], snd: 'fan', pitchHz: .85,
+      dial: { max: 700, step: 50, lab: [100, 300, 500], white: [125, 230], green: [150, 560], amber: [560, 640], red: [640, 700] }
     },
     f22: {
       name: 'F-22 Raptor', about: 'F-22 Raptor: enormous power, and almost impossible to stall. Above 90 throttle lights the afterburners. Hold Brake for the airbrake, or with full stick in Direct to swing the nose right round.',

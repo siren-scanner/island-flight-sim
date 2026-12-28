@@ -202,6 +202,45 @@ const Models = (() => {
         move.outsideOnly = [seat, screen]; move.pose = s => { ailerons(s); tail(s); };
       },
 
+      jumbo(two) { // two: the full double-decker
+        const WHITE = '#f4f5f2', A = two ? '#c8402f' : '#1c4f8f', B2 = two ? '#f0b040' : '#e08a24', GREY = '#c4cacc', L = two ? 1.04 : 1, W = two ? 3.75 : 3.25, lo = two ? -3.8 : -3.2, hi = two ? 4.75 : 3.3, eye = two ? [0, 1.6, -33.6] : [0, 5.3, -30.4];
+        const paintJob = (i, j, x, y, z) => z > 24 * L - (y > 0 ? y * .8 : 0) ? A : y < lo + 1.5 ? GREY : WHITE;
+        const hull = spread([[-35 * L, .25, -.9, -.3], [-34.4 * L, 1.1, lo * .5, hi * .16], [-33 * L, 2.0, lo * .75, hi * .5], [-31 * L, 2.75, lo * .92, hi * .8], [-28 * L, W * .97, lo, hi * .97], [-24 * L, W, lo, hi], [14 * L, W, lo, hi], [22 * L, W * .85, lo * .45, hi * .98], [29 * L, W * .48, hi * .12, hi * .93], [35.5 * L, .35, hi * .55, hi * .8]], 5);
+        const shell = [add(loft(hull.map(q => oval(...q, 2.1, 40)), paintJob))];
+        if (!two) shell.push(add(loft(spread([[-32.6, .3, .8, 1.6], [-31.4, 1.5, .6, 4.3], [-29.6, 2.25, .5, 5.75], [-26, 2.6, .5, 6.15], [-14, 2.6, .5, 6.1], [-9, 1.9, .5, 4.8], [-4.5, .5, .5, 3.1]], 4).map(q => oval(...q, 2.1, 28)), () => WHITE)));
+        const win = [], row = (y, z0, z1, w) => { for (let z = z0; z < z1; z += 1.05) for (const q of [-1, 1]) win.push(slab(.12, .46, .32, q * w, y, z, '#1a2b33')); }, wide = (y, m = W) => m * Math.sqrt(Math.max(1 - ((y - (lo + hi) / 2) / ((hi - lo) / 2)) ** 2, 0)) + .0;
+        if (two) { row(-.2, -28, 23, wide(-.2)); row(2.5, -27, 21, wide(2.5)); } else { row(.9, -27, 23, wide(.9)); row(4.1, -28, -12, 2.42); }
+        for (const [y, z] of [[two ? -.7 : .2, -29.5], [two ? -.7 : .2, -12], [two ? -.7 : .2, 7], [two ? -.7 : .2, 21]]) for (const q of [-1, 1]) win.push(slab(.1, 2, 1.15, q * wide(y), y, z * L, '#d2d6d4')); shell.push(add(merge(win)));
+        const cz = eye[2] - 1.15, cy = eye[1], cw = two ? 1.75 : 1.45, nose = add(merge([[new THREE.SphereGeometry(1, 20, 10, 0, 6.3, 0, 1.6).scale(cw, 1.05, 1.5).translate(0, cy - .35, cz + .6), '#14262e']]), glass); shell.push(nose);
+        // Swept wings that bend upwards towards the tips
+        const S = two ? 1.33 : 1, y = x => lo + 1.1 + Math.abs(x) * .085 + (Math.abs(x) / 30 / S) ** 2 * 1.4, le = x => (two ? -14.5 : -12.5) + Math.abs(x) * .72, ch = x => { const a = Math.abs(x) / S; return (a < 10 ? 16.4 - a * .72 : 9.2 - (a - 10) * .272) * (two ? 1.18 : 1); }, tip = 29.7 * S;
+        const xs = [-1, -.985, -.75, -.5, -.34, -.12, 0, .12, .34, .5, .75, .985, 1].map(v => v * tip), wcol = () => '#dfe3e3';
+        panel(xs, y, le, x => ch(x) * (Math.abs(x) > tip * .99 ? .8 : 1), 0, .78, .8, wcol);
+        move.fl = flapPanel(-tip * .66, -4, y, le, ch, .78, .8, wcol); move.fr = flapPanel(4, tip * .66, y, le, ch, .78, .8, wcol); move.al = flapPanel(-tip * .95, -tip * .68, y, le, ch, .78, .8, wcol); move.ar = flapPanel(tip * .68, tip * .95, y, le, ch, .78, .8, wcol);
+        add(merge([ball(W * 1.05, 1.9, 13, 0, lo + 1.2, -1, GREY)])); for (const q of [-1, 1]) add(up(flat([[le(tip) + .6, 0], [le(tip) + 2.6, 2.5], [le(tip) + 3.8, 2.5], [le(tip) + 3.4, 0]], .14, A))).position.set(q * tip, y(tip) - .1, 0);
+        move.fans = [];
+        for (const q of [-1, 1]) for (const v of [.4, .68]) {
+          const x = q * v * tip, R2 = two ? 1.75 : 1.5, ez = le(x) - 3.6, ey = y(x) - R2 * 1.5, tube = (r0, r1, z0, z1) => new THREE.CylinderGeometry(r1, r0, z1 - z0, 28, 1, true).rotateX(Math.PI / 2).translate(x, ey, (z0 + z1) / 2 + ez);
+          add(merge([[tube(R2 * .97, R2, 0, .5), '#cfd4d6'], [tube(R2, R2 * 1.03, .5, 2.4), A], [tube(R2 * 1.03, R2 * .72, 2.4, 5.2), A], [tube(R2 * .6, R2 * .34, 5.0, 6.9), '#5b6064'], [new THREE.ConeGeometry(R2 * .33, 1.6, 16).rotateX(Math.PI / 2).translate(x, ey, ez + 7.4), '#44494c'], slab(.42, R2 * 1.1, 5.2, x, ey + R2 * 1.05, ez + 4.6, WHITE)]));
+          const fan = new THREE.Group(); fan.position.set(x, ey, ez + .55); body.add(fan); add(merge([[new THREE.CircleGeometry(R2 * .96, 28).rotateY(Math.PI), '#15191b'], ...Array.from({ length: 12 }, (_, i) => [new THREE.BoxGeometry(.24, R2 * .8, .05).translate(0, R2 * .52, -.06).rotateZ(i / 12 * 6.2832), '#4d565b']), [new THREE.ConeGeometry(R2 * .24, .7, 14).rotateX(-Math.PI / 2).translate(0, 0, -.35), '#d8dcdc'], [new THREE.BoxGeometry(.09, .32, .03).translate(R2 * .1, .12, -.42), '#1c2428']]), matt, fan); move.fans.push(fan);
+        }
+        // Tail
+        const F = two ? 1.12 : 1, ty = hi * .72; add(up(flat([[20 * L, hi * .85], [24.5 * L, hi + 1.6], [32.5 * L, hi + 10.6 * F], [36.2 * L, hi + 10.6 * F], [33.6 * L, hi * .7]], .5, A))); add(up(flat([[27.6 * L, hi + 4.6], [29.8 * L, hi + 7], [34.4 * L, hi + 7], [33.9 * L, hi + 4.6]], .53, B2)));
+        move.ru = new THREE.Group(); move.ru.position.set(0, 0, 34 * L); body.add(move.ru); add(up(flat([[-.2, hi], [1.2, hi], [3.7, hi + 10 * F], [2, hi + 10.2 * F]], .34, A)), paint, move.ru);
+        const st = two ? 14.8 : 11, tl = x => 26.4 * L + Math.abs(x) * .68, tc = x => 8.4 * F - Math.abs(x) * (two ? .4 : .48); panel([-1, -.98, 0, .98, 1].map(v => v * st), x => ty + Math.abs(x) * .1, tl, tc, 0, .74, .8, () => WHITE);
+        move.el = new THREE.Group(); move.el.position.set(0, ty, 0); body.add(move.el);
+        const legs = [[-5.6, two ? 3.6 : 3.2], [-2.3, two ? 5.4 : 4.6], [2.3, two ? 5.4 : 4.6], [5.6, two ? 3.6 : 3.2], [0, two ? -26.6 : -23.4]].map(([x, z]) => {
+          const g = new THREE.Group(), h = two ? 7.4 : 6.4, r2 = x ? .72 : .62; g.position.set(x, lo + .5, z - (x ? 1.6 : 0)); body.add(g); const Y0 = -h + r2 + .1 - lo - .5; stick([0, 0, 0], [0, Y0, 0], .2, '#c9ccca', g);
+          const w = []; for (const dz of x ? [-1.6, 0, 1.6].slice(two ? 0 : 1) : [0]) for (const q of [-1, 1]) w.push(tyre(r2, .46, q * .62, Y0, dz)); add(merge(w), paint, g); return g;
+        });
+        lights([-tip - .1, y(tip) + .1, le(tip) + 1], [tip + .1, y(tip) + .1, le(tip) + 1], [0, hi + 10.8 * F, 35 * L]); for (const m of body.children) if (m.geometry?.type === 'SphereGeometry' && m.geometry.parameters?.radius < .1) m.scale.setScalar(5);
+        const deck = new THREE.Group(); deck.position.set(0, eye[1] - .95, eye[2] + 9.3); inside.add(deck); const dash = add(loft(spread([[-10.6, .95, -.4, .4], [-10.05, 1.15, -.4, .5], [-9.9, 1.2, -.4, .47]], 2).map(q => oval(...q, 3)), () => '#ffffff'), dark, deck); dash.castShadow = false; const roof = add(loft([[-10, 1.05, 1.42, 1.6], [-8.4, 1.3, 1.46, 1.6]].map(q => oval(...q, 4)), () => '#ffffff'), light, deck); roof.castShadow = false;
+        for (const x of [-1.1, -.38, .38, 1.1]) { rod([x * 1.05, .42, -10.15], [x * .92, 1.46, -9.8], .04, light); deck.add(inside.children[inside.children.length - 1]); }
+        move.outsideOnly = shell; let turn = 0;
+        move.pose = (s, dt) => { ailerons(s); flaps(s); tail(s); turn += (4 + s.rpm * 40) * dt; for (const f of move.fans) f.rotation.z = turn; legs.forEach((g, i) => { g.visible = s.gear > .03; const k = 1 - s.gear; g.rotation.x = i === 4 ? -k * 1.6 : i % 3 ? k * 1.5 : 0; g.rotation.z = i === 0 ? k * 1.45 : i === 3 ? -k * 1.45 : 0; }); };
+      },
+      superjumbo() { kinds.jumbo(true); },
+
       airliner() {
         const WHITE = '#f3f4f0', TEAL = '#0f6a78', ORANGE = '#f08a24';
         const hull = spread([[-11.1, .12, -.55, -.35], [-10.8, .5, -.85, -.02], [-10.2, .85, -1.1, .45], [-9.3, 1.12, -1.28, 1.05], [-8.2, 1.3, -1.35, 1.38], [-6.5, 1.36, -1.38, 1.42], [3.5, 1.36, -1.38, 1.42], [6.5, 1.1, -.85, 1.4], [9.2, .6, .1, 1.28], [11.4, .12, .85, 1.1]], 6);
@@ -296,7 +335,7 @@ const Models = (() => {
         };
       }
     };
-    kinds[id]();
+    if (id === 'jumbo') kinds.jumbo(false); else kinds[id]();
     let blade = 0;
     return {
       group: plane, body,
