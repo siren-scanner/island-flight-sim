@@ -233,7 +233,7 @@ const Flight = (() => {
     }
 
     // A fast aircraft could still hurl itself far above its ceiling on speed alone. Take the climb out of it on the way up.
-    const zoom = v[1] - Math.sqrt(44 * Math.max(K.ceil * 1.01 - p[1], 0)); if (zoom > 0 && !s.ground) W[1] -= M * Math.min(zoom, 40);
+    const zoom = v[1] - Math.sqrt(30 * Math.max(K.ceil - p[1], 0)); if (zoom > 0 && !s.ground) W[1] -= M * Math.min(zoom * 2, 60);
     const Fw = rot(q, F), old = v.slice();
     for (let i = 0; i < 3; i++) { v[i] += (Fw[i] + W[i]) / M * dt; p[i] += v[i] * dt; }
     const acc = [0, 1, 2].map(i => (v[i] - old[i]) / dt + (i === 1 ? G : 0));

@@ -5,7 +5,7 @@
 //  top: the most lift its wing can make (F-22: vortex lift and vectored thrust keep it flying at angles that stall the others)
 //  stop: reverse thrust or drag chute, metres per second squared, with spoilers, while braking on the ground
 //  hand: what assisted handling allows. vr lift-off, vref landing, cruise and vGear in m/s. dial: speed scale in knots
-//  ceil: service ceiling in metres. thin: how fast the engines fade as the air thins, set so that at the ceiling full power climbs just 100 feet a minute. mach: top Mach number
+//  ceil: service ceiling in metres. thin: how fast the engines fade as the air thins, set so that at the ceiling full power climbs just 100 feet a minute (the F-22 and SR-71 keep more, or the climb would take half an hour). mach: top Mach number
 //  gmax: the hardest pull the airframe allows in Direct handling
 //  run: the shortest runway it can use, in metres
 //  floats: where the hull or floats meet the water, wl: height of the centre of mass when afloat, both for seaplanes
@@ -94,7 +94,7 @@ const Craft = (() => {
     },
     f22: {
       name: 'F-22 Raptor', about: 'F-22 Raptor: enormous power, and almost impossible to stall. Above 90 throttle lights the afterburners. Hold Brake for the airbrake, or with full stick in Direct to swing the nose right round.',
-      ceil: 19812, thin: 1.104, mach: 2.25, ram: 1.9, limit: 420, M: 22000, S: 78, B: 13.6, C: 5.7, I: [240000, 290000, 42000], aS: .8, top: 2.3, h: 2.05, base: 6.1, side: .5, sched: 1, fbw: 1, jet: 1,
+      ceil: 19812, thin: .72, mach: 2.25, ram: 1.9, limit: 420, M: 22000, S: 78, B: 13.6, C: 5.7, I: [240000, 290000, 42000], aS: .8, top: 2.3, h: 2.05, base: 6.1, side: .5, sched: 1, fbw: 1, jet: 1,
       lift: [.05, 3.3, .32], drag: [.018, .07, .092, .046, .09], wave: .038,
       push: (r, V) => r < .9 ? 200000 * Math.pow(r / .9, 1.8) : 200000 + (112000 + 90000 * Math.max(0, 1 - V / 260)) * (r - .9) / .1, taxi: 38000, spool: 1.5, vector: 2.2, stop: 5, takeoffFlap: 0,
       pitch: [.005, .22, 5, .24], roll: [.3, .05], yaw: [.12, .3, .05],
@@ -105,14 +105,14 @@ const Craft = (() => {
     },
     sr71: {
       name: 'SR-71 Blackbird', about: 'SR-71 Blackbird: the fastest jet ever to serve. Climb above 70,000 feet with the afterburners lit (throttle above 90) and it cruises at Mach 3. It turns very wide and needs a long runway.',
-      ceil: 25908, thin: .648, mach: 3.35, ram: .55, gmax: 3.5, limit: 262, M: 52000, S: 167, B: 16.9, C: 11, I: [2.9e6, 3.3e6, 530000], aS: .42, h: 2.7, base: 11.5, side: .5, sched: 1, jet: 1, run: 2600,
+      ceil: 25908, thin: .4, mach: 3.35, ram: .8, gmax: 3.5, limit: 300, M: 52000, S: 167, B: 16.9, C: 11, I: [2.9e6, 3.3e6, 530000], aS: .42, h: 2.7, base: 11.5, side: .5, sched: 1, jet: 1, run: 2600,
       lift: [.02, 3.3, 0], drag: [.012, .19, 0, .022, .06], wave: .014,
-      push: (r, V) => r < .9 ? 200000 * Math.pow(r / .9, 1.8) : 200000 + 102000 * (r - .9) / .1, taxi: 60000, spool: 1.1, stop: 4.5, takeoffFlap: 0,
+      push: (r, V) => r < .9 ? 200000 * Math.pow(r / .9, 1.8) : 200000 + 285000 * (r - .9) / .1, taxi: 60000, spool: 1.1, stop: 4.5, takeoffFlap: 0,
       pitch: [.012, .35, 7, .3], roll: [.3, .045], yaw: [.1, .28, .05],
       wheels: legs(52000, 2.54, -2.8, 1.5, -10, .9), hull: [[-8.4, 0, 6.5], [8.4, 0, 6.5], [0, 0, -20], [0, -.9, 0], [0, 1, -14], [-4.7, -1.1, 3], [4.7, -1.1, 3], [-4, 3.4, 6.8], [4, 3.4, 6.8]], tail: [0, -.45, 9],
       hand: { bank: .85, p: .8, q: .22, up: .5, al: .27, slow: 82 },
       vr: 105, vref: 95, cruise: 180, level: 46, down: 42, air: .5, vGear: 145, cam: 46, gate: 3, loop: 4.4, eye: [0, 1.02, -15], snd: 'jet', pitchHz: .85,
-      dial: { max: 600, step: 50, lab: [100, 300, 500], green: [165, 460], amber: [460, 505], red: [505, 600], climb: 30 }
+      dial: { max: 700, step: 50, lab: [100, 300, 500], green: [165, 530], amber: [530, 585], red: [585, 700], climb: 30 }
     }
   };
 })();
