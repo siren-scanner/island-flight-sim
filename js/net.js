@@ -33,7 +33,7 @@ const Net = (() => {
     const go = Math.min(at - (peer.at ?? at), .1) * .06; peer.at = at; peer.lag = peer.lag === undefined || Math.abs(peer.late - peer.lag) > 1 ? peer.late : peer.lag + clamp(peer.late - peer.lag, -go, go);
     const t = at - peer.lag - DELAY; let i = b.length - 1; while (i > 0 && b[i].t > t) i--;
     const a = b[i], c = b[i + 1]; let p, q, v;
-    if (c && t >= a.t && Math.hypot(...c.p.map((n, k) => n - a.p[k])) < 40 + 900 * (c.t - a.t)) {
+    if (c && t >= a.t && Math.hypot(...c.p.map((n, k) => n - a.p[k])) < 40 + 1500 * (c.t - a.t)) {
       const T = c.t - a.t, u = clamp((t - a.t) / T, 0, 1), u2 = u * u, u3 = u2 * u; // a curve that matches position and speed at both ends
       p = a.p.map((n, k) => (2 * u3 - 3 * u2 + 1) * n + (u3 - 2 * u2 + u) * T * a.v[k] + (3 * u2 - 2 * u3) * c.p[k] + (u3 - u2) * T * c.v[k]);
       v = a.v.map((n, k) => n + (c.v[k] - n) * u); const s = a.q.reduce((n, x, k) => n + x * c.q[k], 0) < 0 ? -1 : 1;

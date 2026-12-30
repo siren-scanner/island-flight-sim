@@ -53,7 +53,7 @@ const Models = (() => {
       };
       m.customProgramCacheKey = () => [size, joint, rivet, coat, text, cabin].join('|'); return m;
     }
-    const SIZE = { trainer: .62, seaplane: .62, biplane: .42, airliner: 1.35, boat: 1.3, jumbo: 2.9, superjumbo: 3.2, f22: 1.25 }[id], cloth = id === 'biplane';
+    const SIZE = { trainer: .62, seaplane: .62, biplane: .42, airliner: 1.35, boat: 1.3, jumbo: 2.9, superjumbo: 3.2, f22: 1.25, sr71: 1.7 }[id], cloth = id === 'biplane';
     const paint = skin({ roughness: .34, metalness: .05 }, { size: SIZE, joint: cloth ? .13 : .3, rivet: cloth ? 0 : 1 }), matt = skin({ roughness: .66, metalness: .12 }, { size: SIZE, joint: .2 }), hullMatt = skin({ roughness: .66, metalness: .12 }, { size: SIZE, joint: .2, cabin: true }), hullOf = (coat, text) => skin({ roughness: .3, metalness: .05 }, { size: SIZE, joint: .24, coat, text, cabin: true });
     // Shader pieces for the liveries. A pane is glass between two heights ahead of zMax, split by posts at even angles round the point zc.
     const pane = (y0, y1, zMax, zc, every, post) => `{float a=atan(vO.x,-(vO.z-(${zc.toFixed(2)}))),w=cut(vO.y-(${y0.toFixed(3)}))*cut(${y1.toFixed(3)}-vO.y)*cut(${zMax.toFixed(2)}-vO.z);float pp=abs(fract(a/${every.toFixed(3)}+.5)-.5)*${every.toFixed(3)}*length(vec2(vO.x,vO.z-(${zc.toFixed(2)})));g=max(g,w*cut(pp-${post.toFixed(3)}));}`;
@@ -104,6 +104,7 @@ const Models = (() => {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { a: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float a;void main(){float r=length(u);gl_FragColor=vec4(mix(vec3(.12),vec3(.95,.8,.4),smoothstep(.93,.95,r)),a*(.13+.16*smoothstep(.92,.95,r))*smoothstep(1.,.985,r));}' }));
       g.add(disc); move.props.push({ blades, disc });
     }
+    const fire = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float a,t;void main(){float l=u.y,x=abs(u.x-.5)*2.;float w=1.-l*.75;float c=smoothstep(w,w*.2,x);float d=.75+.35*sin(l*34.-t*60.)*(1.-l);vec3 col=mix(vec3(.55,.65,1.),vec3(1.,.42,.12),smoothstep(0.,.55,l));gl_FragColor=vec4(col*c*d*pow(1.-l,1.4)*a*1.7,1.);}' }); // afterburner flame
     function lights(l, r, t) {
       for (const [p, c] of [[l, '#ff2a1a'], [r, '#1aff6a']]) { const m = new THREE.Mesh(new THREE.SphereGeometry(.06, 8, 6), lampM(c)); m.position.set(...p); body.add(m); }
       move.strobe = new THREE.Mesh(new THREE.SphereGeometry(.07, 8, 6), lampM('#ffffff')); move.strobe.position.set(...t); body.add(move.strobe);
@@ -349,7 +350,7 @@ const Models = (() => {
           for (const s of [-1, 1]) add(merge([slab(.06, .62, .95, s * .7, 0, .45, '#4b5054')]), matt, g);
           const hot = new THREE.Mesh(new THREE.PlaneGeometry(1.25, .5), new THREE.MeshBasicMaterial({ color: '#000000', side: THREE.DoubleSide })); hot.position.z = .3; g.add(hot);
           const flame = new THREE.Group(); flame.position.z = 1.3; g.add(flame);
-          const fm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float a,t;void main(){float l=u.y,x=abs(u.x-.5)*2.;float w=1.-l*.75;float c=smoothstep(w,w*.2,x);float d=.75+.35*sin(l*34.-t*60.)*(1.-l);vec3 col=mix(vec3(.55,.65,1.),vec3(1.,.42,.12),smoothstep(0.,.55,l));gl_FragColor=vec4(col*c*d*pow(1.-l,1.4)*a*1.7,1.);}' });
+          const fm = fire();
           for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(k ? .62 : 1.25, 5.5).translate(0, 2.75, 0).rotateX(Math.PI / 2), fm); if (k) m.rotation.z = Math.PI / 2; flame.add(m); }
           return { g, hot, flame, fm };
         });
@@ -368,6 +369,45 @@ const Models = (() => {
           legs.forEach((g, i) => { g.visible = s.gear > .03; g.rotation.x = i < 2 ? (1 - s.gear) * 1.5 : -(1 - s.gear) * 1.5; });
         };
       }
+    };
+    kinds.sr71 = () => {
+      const BLK = '#1d2024', GREY = '#33373b', RED = '#a8322a', N = 4.7; // N: how far out the engines sit
+      // Red "no step" lines on the wings, as on the real aircraft
+      const lines = L => L.map(([x0, x1, z0, z1]) => `{vec2 a=vec2(abs(vO.x),vO.z),lo=a-vec2(${x0.toFixed(2)},${z0.toFixed(2)}),hi=vec2(${x1.toFixed(2)},${z1.toFixed(2)})-a;float d=min(min(lo.x,lo.y),min(hi.x,hi.y));c=mix(c,${L3(RED)},step(.6,vN0.y)*cut(.035-abs(d-.035)));}`).join('');
+      const black = skin({ roughness: .52, metalness: .25 }, { size: SIZE, joint: .3 }), wingM = skin({ roughness: .52, metalness: .25 }, { size: SIZE, joint: .3, coat: lines([[2.15, 3.55, 1.6, 6.3], [6, 7.6, 5.3, 7.2]]) }), hullM = skin({ roughness: .5, metalness: .25 }, { size: SIZE, joint: .3, cabin: true, coat: lines([[.95, 1.45, -9, -3.5]]) });
+      const finM = skin({ roughness: .52, metalness: .25 }, { size: SIZE, joint: .3, text: ['IFS 971', 6.6, .95, .42, '#c9493c'] });
+      // A round body with thin blades, the chines, running down both sides
+      const ring = ([z, w, yc, top, bot]) => { const n = 26, o = [], f = (u, h, e) => h * Math.max(Math.sqrt(Math.max(0, 1 - (u / .64) ** 2)), e * (1 - Math.abs(u))); for (let i = 0; i <= n; i++) { const u = 1 - 2 * i / n; o.push([u * w, yc + f(u, top - yc, .32), z]); } for (let i = 1; i < n; i++) { const u = -1 + 2 * i / n; o.push([u * w, yc - f(u, yc - bot, .2), z]); } return o; };
+      add(loft(spread([[-21.4, .03, 0, .03, -.03], [-20, .36, 0, .24, -.24], [-18, .86, -.02, .5, -.46], [-15.5, 1.34, -.04, .8, -.64], [-13.5, 1.56, -.05, .98, -.72], [-10, 1.72, -.04, .94, -.8], [-5, 1.86, 0, .9, -.84], [0, 1.9, .02, .88, -.84], [4, 1.5, .04, .8, -.76], [7.5, .95, .08, .58, -.42], [11.2, .1, .14, .22, .06]], 5).map(ring), () => BLK), hullM);
+      stick([0, 0, -21.3], [0, 0, -22.8], .03, '#8d9294');
+      const can = add(loft(spread([[-16.9, .05, .55, .66], [-16.3, .36, .5, 1.02], [-15.3, .46, .5, 1.36], [-14.4, .46, .6, 1.36], [-13.4, .4, .7, 1.24]], 4).map(r => oval(...r, 2.5, 24)), (i, j, x, y, z) => BLK), skin({ roughness: .4, metalness: .3 }, { size: 3, joint: 0, rivet: 0, coat: pane(.8, 1.18, -14, -15.1, .78, .05) }));
+      add(loft(spread([[-13.5, .4, .5, 1.24], [-12.4, .42, .5, 1.25], [-10.5, .34, .5, 1.12], [-7, .1, .7, .92]], 4).map(r => oval(...r, 2.3, 20)), () => BLK), black);
+      // Delta wing in three parts: inside, and outside, of each engine
+      const y = () => .02, le = x => -3.6 + (Math.abs(x) - 1.5) * 1.6, te = x => 8.35 - Math.abs(x) * .06, ch = x => te(x) - le(x) - (Math.abs(x) > 8.2 ? 1 : 0), leT = x => le(x) + (Math.abs(x) > 8.2 ? .7 : 0), col = (i, j, x, yy, z) => BLK;
+      for (const s of [-1, 1]) panel([1.2, 2.4, 3.6, 4.7, 6, 7.2, 8, 8.45].map(x => x * s), y, leT, x => ch(x) - (leT(x) - le(x)) * .3, 0, .86, .26, col, wingM);
+      const elev = (a, b) => flapPanel(a, b, y, le, x => te(x) - le(x), .86, .26, () => GREY, black);
+      const inL = elev(-3.65, -1.6), inR = elev(1.6, 3.65); move.al = elev(-7.9, -5.75); move.ar = elev(5.75, 7.9);
+      move.fin = []; const hots = [];
+      for (const s of [-1, 1]) {
+        // Engine: a long tube with a spike in its mouth
+        add(merge([[new THREE.LatheGeometry([[.74, -5.6], [.8, -5.2], [.93, -3], [.98, 0], [.98, 3], [.9, 6.2], [.8, 8.2], [.7, 9.4]].map(p => new THREE.Vector2(...p)), 28).rotateX(Math.PI / 2).translate(s * N, .02, 0), BLK]]), black).geometry.computeVertexNormals();
+        add(merge([[new THREE.CircleGeometry(.75, 28).rotateY(Math.PI).translate(s * N, .02, -5.35), '#08090a'], [new THREE.ConeGeometry(.5, 2.6, 24).rotateX(-Math.PI / 2).translate(s * N, .02, -6.2), GREY], [new THREE.CylinderGeometry(.72, .72, .06, 28, 1, true).rotateX(Math.PI / 2).translate(s * N, .02, 9.38), '#6a5a4a']]), matt);
+        const hot = new THREE.Mesh(new THREE.CircleGeometry(.68, 24), new THREE.MeshBasicMaterial({ color: '#000000' })); hot.position.set(s * N, .02, 9.1); body.add(hot);
+        const flame = new THREE.Group(); flame.position.set(s * N, .02, 9.3); body.add(flame); const fm = fire(); for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 9).translate(0, 4.5, 0).rotateX(Math.PI / 2), fm); if (k) m.rotation.z = Math.PI / 2; flame.add(m); } hots.push({ hot, flame, fm });
+        // Fins lean inwards and turn as one piece
+        const g = new THREE.Group(); g.position.set(s * N, .82, 6.6); g.rotation.z = s * .26; body.add(g); const turn = new THREE.Group(); g.add(turn); add(up(flat([[-1.9, 0], [.2, 2.75], [1.75, 2.75], [1.95, 0]], .14, BLK)).translate(0, 0, 6.6), finM, turn).position.z = -6.6; move.fin.push(turn);
+      }
+      const legs = [[-2.54, 1.5], [2.54, 1.5], [0, -10]].map(([x, z]) => { const g = new THREE.Group(); g.position.set(x, -.4, z); body.add(g); const r = x ? .36 : .32, Y0 = r - 2.3; stick([0, 0, 0], [0, Y0, 0], .1, '#c9ccca', g); add(merge((x ? [-.42, 0, .42] : [-.22, .22]).map(q => tyre(r, .24, q, Y0, 0))), paint, g); return g; });
+      lights([-8.5, .03, 7.6], [8.5, .03, 7.6], [0, .4, 9.5]);
+      cabin({ open: 1, glass: 1, w: .4, sill: -.2, z: .9, dash: .95, dashY: -.21, hood: .22, panel: .84, shield: '#3a4045' });
+      // Knife-edged windscreen: a post down the middle and a frame each side
+      for (const s of [-1, 1]) { rod([0, 1.36, -15.55], [s * .47, .84, -15.35], .012, dark); rod([s * .47, .84, -15.35], [s * .5, .8, -14.2], .018, dark); rod([0, 1.36, -15.55], [s * .3, 1.38, -14.4], .012, dark); } rod([0, .84, -16.35], [0, 1.36, -15.55], .008, dark);
+      move.outsideOnly = [can];
+      move.pose = (s, dt, t) => {
+        const p = s.ctl.y * .3; inL.rotation.x = inR.rotation.x = -p; move.al.rotation.x = -p + s.ctl.x * .3; move.ar.rotation.x = -p - s.ctl.x * .3; for (const f of move.fin) f.rotation.y = s.ctl.r * .3;
+        const ab = Math.min(Math.max((s.rpm - .9) / .08, 0), 1); for (const h of hots) { h.hot.material.color.setRGB(.25 * s.rpm + 1.2 * ab, .07 * s.rpm + .55 * ab, .02 + .3 * ab); h.flame.visible = ab > .01; h.fm.uniforms.a.value = ab * (.9 + Math.random() * .2); h.fm.uniforms.t.value = t; h.flame.scale.z = .6 + ab * .5; }
+        legs.forEach((g, i) => { g.visible = s.gear > .03; g.rotation.z = i < 2 ? (i ? -1 : 1) * (1 - s.gear) * 1.5 : 0; g.rotation.x = i === 2 ? (1 - s.gear) * 1.5 : 0; });
+      };
     };
     if (id === 'jumbo') kinds.jumbo(false); else kinds[id]();
     let blade = 0;

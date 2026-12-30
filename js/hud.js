@@ -26,7 +26,7 @@ const Hud = (() => {
       if (D.white) arc(...D.white, '#e9ebe6', 80); arc(...D.green, '#3fa35a'); arc(...D.amber, '#e8b83a'); arc(...D.red, '#e04a35');
       ticks(g, D.max / D.step, sp(0), sp(D.max), 15, 2);
       for (const v of D.lab) text(g, v, Math.sin(sp(v)) * 58, -Math.cos(sp(v)) * 58, 23);
-      needle(g, sp(kt(s)), 82); window_(g, Math.round(kt(s)), 'knots');
+      needle(g, sp(kt(s)), 82); window_(g, Math.round(kt(s)), s.mach > .6 ? 'Mach ' + s.mach.toFixed(2) : 'knots');
     },
     attitude(g, s) {
       g.save(); g.rotate(-s.bank); const y = s.pitch * 57.3 * 2.6;
@@ -49,24 +49,28 @@ const Hud = (() => {
       text(g, String(Math.round(deg(face(s))) % 360 || 360).padStart(3, '0') + '°', 0, 0, 34, '#fff', 700);
     },
     climb(g, s) {
-      const f = v => -PI / 2 + Math.max(-2, Math.min(2, v / 1000)) * 1.35; ticks(g, 16, f(-2000), f(2000), 15, 4);
-      for (const v of [-2, -1, 0, 1, 2]) text(g, Math.abs(v), Math.sin(f(v * 1000)) * 62, -Math.cos(f(v * 1000)) * 62, 25);
-      text(g, 'climb', 34, -14, 20, '#b4ccd1'); text(g, 'ft/min', 38, 12, 20, '#b4ccd1'); needle(g, f(s.vs * 196.9), 84);
+      // Zero points left; up is a climb. Fast jets get a scale that opens out near zero.
+      const top = D.climb || 2, v = s.vs * .1969, f = v => { const x = Math.max(-1, Math.min(1, v / top)); return -PI / 2 + (top > 6 ? Math.sign(x) * Math.sqrt(Math.abs(x)) : x) * 2.5; };
+      const lab = { 2: [1, 2], 6: [2, 4, 6], 30: [2, 10, 30] }[top], mark = (q, l, w) => { const a = f(q); g.lineWidth = w; g.beginPath(); g.moveTo(Math.sin(a) * 96, -Math.cos(a) * 96); g.lineTo(Math.sin(a) * (96 - l), -Math.cos(a) * (96 - l)); g.stroke(); };
+      g.strokeStyle = '#f6efdf'; for (const q of { 2: [.5, 1.5], 6: [1, 3, 5], 30: [1, 5, 20] }[top]) { mark(q, 9, 2); mark(-q, 9, 2); } mark(0, 16, 4);
+      text(g, 0, -66, 0, 25); for (const q of lab) { mark(q, 16, 4); mark(-q, 16, 4); for (const n of [q, -q]) text(g, q, Math.sin(f(n)) * 64, -Math.cos(f(n)) * 64, 23); }
+      const say = Math.round(s.vs * 196.9 / 50) * 50; text(g, 'climb', 8, -29, 18, '#b4ccd1'); needle(g, f(v), 84, 6);
+      g.fillStyle = '#1b2326'; g.fillRect(-6, -16, 92, 32); text(g, say > 0 ? '+' + say : say, 40, 1, Math.abs(say) > 9999 ? 26 : 30, '#fff', 700); text(g, 'ft/min', 8, 29, 18, '#b4ccd1');
     }
   };
-  const SETS = { 1: ['attitude'], 2: ['speed', 'altitude'], 3: ['speed', 'attitude', 'altitude'], 4: ['speed', 'attitude', 'altitude', 'heading'], 5: ['speed', 'attitude', 'altitude', 'heading', 'climb'] };
+  const SETS = { 3: ['speed', 'altitude', 'climb'], 4: ['speed', 'attitude', 'altitude', 'climb'], 5: ['speed', 'attitude', 'altitude', 'climb', 'heading'] };
   function gauges(s, dial_) {
     D = dial_;
     const c = $('gauges'); if (!c.clientWidth) return; fit(c);
     const g = c.getContext('2d'), W = c.width, H = c.height; g.clearRect(0, 0, W, H);
-    const n = Math.max(1, Math.min(5, Math.floor(W / H + .35))), r = Math.min(H / 2, W / n / 2) * .97;
+    const wide = c.clientWidth, n = wide >= 470 ? 5 : wide >= 340 ? 4 : 3, r = Math.min(H / 2, W / n / 2) * .97;
     SETS[n].forEach((k, i) => dial(g, W / 2 + (i - (n - 1) / 2) * Math.min(W / n, r * 2.12), H / 2, r, g => G[k](g, s)));
   }
 
   // Small map, north up, centred on the aircraft. The ground is painted a few rows a frame, wider when you are high or fast.
   const BN = 150; let base, todo = null, span = 14000;
   function paint(s) {
-    const P = s.p, old = base; span = P[1] > 2600 || s.ias > 190 ? 42000 : P[1] < 2200 && s.ias < 170 ? 14000 : span;
+    const P = s.p, old = base; span = P[1] > 2600 || (s.tas || s.ias) > 190 ? 42000 : P[1] < 2200 && (s.tas || s.ias) < 170 ? 14000 : span;
     if (!todo && (!old || old.chart !== World.chart || old.span !== span || Math.hypot(P[0] - old.x, P[2] - old.z) > span * .3)) todo = { x: P[0], z: P[2], span, chart: World.chart, row: 0, h: new Float32Array(BN * BN), im: new ImageData(BN, BN) };
     if (todo && todo.chart !== World.chart) todo = null; if (!todo) return;
     const { x, z, h, im } = todo, st = todo.span * 1.9 / BN, home = !todo.chart, C = World.charts[todo.chart];

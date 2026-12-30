@@ -112,7 +112,7 @@
   const pause = () => { if (state === 'fly' && Net.room) return roomCard(); if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], ['Change flight', toMenu]]); };
 
   $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
-  const showOpts = () => { const slow = !!K().run; for (const m of ['rings', 'dog']) $('mode-' + m).closest('label').hidden = slow; if (slow && ['rings', 'dog'].includes(cfg.mode)) { cfg.mode = 'free'; $('mode-free').checked = true; } /* jumbos turn too wide for the ring course and dogfights */ $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; fieldList(); $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free' && cfg.mode !== 'multi'; $('about').textContent = K().about; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
+  const showOpts = () => { const slow = !!K().run; for (const m of ['rings', 'dog']) $('mode-' + m).closest('label').hidden = slow; if (slow && ['rings', 'dog'].includes(cfg.mode)) { cfg.mode = 'free'; $('mode-free').checked = true; } /* jumbos and the SR-71 turn too wide for the ring course and dogfights */ $('o-field').hidden = cfg.mode === 'rings' || cfg.mode === 'dog'; fieldList(); $('o-level').hidden = cfg.mode !== 'dog'; $('o-start').hidden = cfg.mode !== 'free' && cfg.mode !== 'multi'; $('about').textContent = `${K().about} Ceiling ${feet(K().ceil)} ft.`; $('foeSays').textContent = Dogfight.LEVELS[cfg.level].about; };
   $('menu').addEventListener('submit', e => { e.preventDefault(); if (!ready) return; Sound.start(); document.activeElement?.blur(); if (cfg.mode === 'multi') openRooms(); else again(); });
 
   // ---------- pilots and scores ----------
@@ -369,7 +369,7 @@
       near = .3; fov = tall ? 72 : 62; cam.position.copy(p).add(V(K().eye).applyQuaternion(q));
       cam.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(X, tall ? -.12 : -.04)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, look.yaw)).multiply(new THREE.Quaternion().setFromAxisAngle(X, look.pitch));
     } else if (camMode === 2 || s.crashed) {
-      if (!flyby || flyby.distanceTo(p) > Math.max(330, s.ias * 5)) {
+      if (!flyby || flyby.distanceTo(p) > Math.max(330, s.tas * 5)) {
         flyby = s.crashed ? cam.position.clone() : p.clone().add(V(s.v).multiplyScalar(4)).add(V([Math.cos(s.hdg), 0, Math.sin(s.hdg)]).multiplyScalar(K().cam * 1.7)).add(V([18, 0, 18]).multiplyScalar(s.ias < 3 ? 1 : 0));
         flyby.y = Math.max(flyby.y - 2, Math.max(height(flyby.x, flyby.z), 0) + 2.2);
       }
@@ -423,13 +423,14 @@
   }
   const WHY = { shot: ['Shot down', 'When they get behind you, turn hard towards them. Get behind them to do real damage.'], collide: ['You collided', 'Turn away sooner when you meet head on.'], water: ['In the water', 'The sea came up faster than expected.'], ground: ['Hit the ground', 'Watch your height, and leave room to turn.'], object: ['Hit an obstacle', 'Buildings, towers and parked aircraft are solid.'], hard: ['Landing too hard', 'Aim to touch down below 500 feet per minute: raise the nose just before the wheels meet the runway.'] };
 
-  let gearHorn = false, machWas = 0;
+  let gearHorn = false, machWas = 0, highWas = false; const feet = m => (Math.round(m * 3.281 / 100) * 100).toLocaleString('en-US');
   function extras() { // vapour and the sound barrier
     const k = K();
-    if (!k.jet || k.run || s.crashed) return;
+    if (!s.crashed) { if (s.p[1] > k.ceil * .985 && !highWas) { highWas = true; say(`${feet(k.ceil)} feet: as high as this aircraft can climb. The air is too thin.`, 6); } else if (s.p[1] < k.ceil * .94) highWas = false; }
+    if (k.snd !== 'jet' || s.crashed) return;
     if (s.mach >= 1 && machWas < 1) { say('Through the sound barrier', 2.5); Sound.burst(70, 1.6, 1); for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, w = Flight.rot(s.q, [Math.cos(a) * 5, Math.sin(a) * 4, 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: 1, vx: s.v[0] * .96, up: s.v[1] * .96, vz: s.v[2] * .96, size: 3, grow: 9, life: .6, a: .4, c: [1, 1, 1] }); } }
     machWas = s.mach;
-    if (s.g > 3.6) for (const x of [-6.6, 6.6, -2.5, 2.5]) { const w = Flight.rot(s.q, [x, .5, Math.abs(x) > 3 ? 3 : 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: .3, vx: s.v[0] * .25, up: s.v[1] * .25, vz: s.v[2] * .25, size: Math.abs(x) > 3 ? .5 : 1.8, grow: 2, life: .55, a: Math.min((s.g - 3.6) * .12, .35), c: [1, 1, 1] }); }
+    if (s.g > 3.6 && cfg.craft === 'f22') for (const x of [-6.6, 6.6, -2.5, 2.5]) { const w = Flight.rot(s.q, [x, .5, Math.abs(x) > 3 ? 3 : 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: .3, vx: s.v[0] * .25, up: s.v[1] * .25, vz: s.v[2] * .25, size: Math.abs(x) > 3 ? .5 : 1.8, grow: 2, life: .55, a: Math.min((s.g - 3.6) * .12, .35), c: [1, 1, 1] }); }
   }
   const boom = (p, v) => { for (let i = 0; i < 60; i++) Scene3.puff(...p, { spread: 13, vx: v[0] * .5, up: v[1] * .5 + Math.random() * 5, vz: v[2] * .5, size: 3, grow: 7, life: 1.2 + Math.random() * 2, a: .7, c: i % 3 ? [.2, .18, .17] : [1, .62, .2] }); };
   let smoke = 0;
@@ -568,7 +569,7 @@
   const eta = d => { const v = Math.hypot(s.v[0], s.v[2]); if (v < 20) return ''; const m = d / v / 60; return m < 1 ? 'under 1 min' : m < 90 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h'; };
   function nextStop() {
     if (!route.length || cfg.mode !== 'free' && cfg.mode !== 'multi' || armed()) return null; const w = route[0], me = World.here(s), g = World.course(me, w.p);
-    if (g.d < Math.max(700, s.ias * 6) && !s.ground) { route.shift(); saveRoute(); Sound.chime(620); say(`Reached ${w.n}.${route.length ? ` Next: ${route[0].n}.` : ''}`, 5); return nextStop(); }
+    if (g.d < Math.max(700, s.tas * 6) && !s.ground) { route.shift(); saveRoute(); Sound.chime(620); say(`Reached ${w.n}.${route.length ? ` Next: ${route[0].n}.` : ''}`, 5); return nextStop(); }
     const a = g.hdg + World.north(s.p[0], s.p[2]), near = Math.min(g.d, 9000), x = s.p[0] + Math.sin(a) * near, z = s.p[2] - Math.cos(a) * near;
     return { x, z, y: g.d > 9000 ? s.p[1] : Math.max(height(x, z), 0) + 60, d: g.d, text: [w.n, far(g.d), eta(g.d)].filter(Boolean).join(', ') };
   }
