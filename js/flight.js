@@ -151,7 +151,8 @@ const Flight = (() => {
       const level = clamp((M * G * Math.max(up[1], .3) / (Math.max(Q, 60) * S) - K.lift[0] - fl * K.lift[2]) / K.lift[1], -.08, hand.al), want = s.ground ? 0 : clamp((K.pitch[1] * level - K.pitch[0] + fl * .02) / K.pitch[3], -.5, .5);
       s.auto = (s.auto || 0) + (want - (s.auto || 0)) * Math.min(1, dt * 1.5);
       const most = K.gmax && inp.y > 0 && !s.ground ? clamp(((K.gmax * M * G / (Math.max(Q, 60) * S) - K.lift[0]) / K.lift[1] - level) * K.pitch[1] / K.pitch[3], .05, 1) : 1; // at high speed a full pull would break the airframe
-      e = inp.y * most + s.auto + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0);
+      const bite = K.loops && inp.y > 0 && Ve > hand.slow * 1.05 ? Math.max(0, al - .15) * 5 + Math.max(0, qr - .9) * .5 : 0; // a full pull at speed goes round a loop instead of stalling
+      e = Math.max(inp.y * most - bite, Math.min(inp.y, 0)) + s.auto + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0);
     }
     a = clamp(a, -1, 1); e = clamp(e, -1, 1); r = clamp(r, -1, 1);
     s.ctl.x = a; s.ctl.y = e; s.ctl.r = r;

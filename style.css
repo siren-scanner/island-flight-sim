@@ -183,11 +183,19 @@ h3{margin:14px 0 6px;font-size:16px;font-weight:600}
 @media (max-width:350px){.touch.tall #levers button{font-size:13px}}
 
 /* Autopilot: three settings and the waypoint button, on the left of the view */
-#ap{grid-column:1;grid-row:1;justify-self:start;width:196px;display:grid;gap:4px;background:#0c3442d9;border-radius:10px;padding:6px;pointer-events:auto}#info:not([hidden])+#ap{margin-top:70px}
+#ap{grid-column:1;grid-row:1;justify-self:start;width:196px;display:grid;gap:4px;background:#0c3442d9;border-radius:10px;padding:6px;pointer-events:auto}#info{grid-column:1;grid-row:1}#info:not([hidden])+#ap{margin-top:96px}.touch #info:has(+#ap:not([hidden])){display:none}.touch #info+#ap{margin-top:0!important}
 #ap div{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center}#ap p{margin:0;line-height:1.15}#ap small{display:block;font-size:13px;color:var(--dim)}#ap b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 #ap button{padding:0;background:#14485a;touch-action:none}#ap div button{font-size:24px}#ap button.on{background:var(--red)}#apNav{font-size:15px}
-.touch.tall #ap{width:172px}.touch.wide #ap{position:absolute;left:0;top:0;width:auto;grid-template-columns:repeat(3,142px);gap:4px 8px}.touch.wide #apNav{min-height:36px;grid-column:1/4}
+.touch.tall #ap{width:172px}.touch.wide #ap{position:absolute;left:0;top:0;width:auto;grid-template-columns:repeat(3,80px);gap:4px;padding:4px}.touch.wide #ap div{grid-template-columns:1fr 1fr;gap:3px}.touch.wide #ap p{grid-area:1/1/2/3}.touch.wide #ap div button{min-height:36px}.touch.wide #apNav{min-height:30px;grid-column:1/4;font-size:14px}
 @media (min-width:1000px){#btns{flex-wrap:nowrap}#btns button{white-space:nowrap}}
 @media (max-height:700px){.touch.tall #btns button{min-height:36px}.touch.tall #btns{gap:5px}.touch.tall #map{width:84px;height:84px}}
-.touch #btns button.on{background:var(--red)}.touch.wide #ap{grid-template-columns:repeat(3,150px)}.touch.wide #ap b{font-size:15px}
+.touch #btns button.on{background:var(--red)}.touch.wide #ap b{font-size:15px}.touch.wide #ap small{font-size:12px}
 @media (max-height:700px){.touch.tall #ap{width:150px;gap:3px;padding:5px}.touch.tall #ap div{grid-template-columns:38px minmax(0,1fr) 38px}.touch.tall #ap button{min-height:34px}.touch.tall #ap b{font-size:15px}.touch.tall #ap small{font-size:11px}#apNav{font-size:14px}}
+
+/* Campaign */
+#bCamp{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:54px;margin:0 0 14px;background:var(--pet2);border-color:#ffd98a;text-align:left}#bCamp b{font-size:19px;font-weight:700}#bCamp span{font-weight:500;font-size:14px;text-align:right}
+.camp{display:grid;gap:6px}.camp h3{margin:10px 0 0;font-size:17px;display:flex;justify-content:space-between;align-items:baseline}.camp h3.shut{color:var(--dim)}.camp h3 small{font-weight:500;font-size:14px}
+.camp button{display:flex;justify-content:space-between;align-items:center;text-align:left;font-size:16px}.camp button small{font-size:15px;font-weight:600;letter-spacing:.04em;color:#ffd98a;white-space:nowrap}.camp button.next{border-color:#ffd98a;border-width:2px}
+#card .stars{color:#ffd98a;letter-spacing:.08em}#card .fresh{color:var(--ink);font-size:20px;font-weight:700;line-height:1.25}
+#info.task{max-width:240px}#info.task b{font-size:19px}.touch.tall #info.task{max-width:210px}
+@media (max-height:345px){.touch.wide #ap div button{min-height:28px}.touch.wide #apNav{min-height:24px}.touch.wide #ap{gap:3px 4px;padding:3px}}

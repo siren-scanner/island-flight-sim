@@ -7,6 +7,7 @@
 //  hand: what assisted handling allows. vr lift-off, vref landing, cruise and vGear in m/s. dial: speed scale in knots
 //  ceil: service ceiling in metres. thin: how fast the engines fade as the air thins, set so that at the ceiling full power climbs just 100 feet a minute (the F-22 and SR-71 keep more, or the climb would take half an hour). mach: top Mach number
 //  gmax: the hardest pull the airframe allows in Direct handling
+//  loops: with Direct handling a full pull at speed stops short of the stall
 //  run: the shortest runway it can use, in metres
 //  floats: where the hull or floats meet the water, wl: height of the centre of mass when afloat, both for seaplanes
 const Craft = (() => {
@@ -32,7 +33,7 @@ const Craft = (() => {
     },
     biplane: {
       name: 'Stunt biplane', about: 'Stunt biplane: rolls in a blink and loves loops. Best with Direct handling. It has no flaps.',
-      ceil: 6096, thin: 2.076, M: 720, S: 12.4, B: 6.4, C: 1.1, I: [1000, 1300, 460], aS: .29, h: 1.13, base: -3.9, side: .6, sit: .19, sched: 1,
+      loops: 1, ceil: 6096, thin: 2.076, M: 720, S: 12.4, B: 6.4, C: 1.1, I: [1000, 1300, 460], aS: .29, h: 1.13, base: -3.9, side: .6, sit: .19, sched: 1,
       lift: [.12, 4.3, 0], drag: [.046, .085, 0, 0, 0], push: (r, V) => r * Math.min(4600, 158000 / Math.max(V, 1)), spool: 2.4,
       pitch: [.02, .75, 11, .4], roll: [.4, .1], yaw: [.08, .13, .06],
       wheels: bi, hull: [[-3.1, .95, -.4], [3.1, .95, -.4], [0, -.2, -2.3], [0, -.5, -.5], [0, 1.1, -.4], [0, 1.1, 3.6]], tail: [0, -.5, 3.4],

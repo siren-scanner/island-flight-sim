@@ -14,7 +14,7 @@ html = re.sub(r'\?v=\w+"', '"', html)
 html = html.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + (root / 'style.css').read_text() + '</style>')
 pack = lambda m: '<script>\n' + re.sub(r'</(script)', r'<\\/\1', (root / m[1]).read_text(), flags=re.I) + '\n</script>'
 html, n = re.subn(r'<script src="([^"]+)"></script>', pack, html)
-assert n == 17 and 'src="js/' not in html
+assert n == 18 and 'src="js/' not in html
 (root / 'Island-flight-sim.html').write_text(html)
 
 # The same single file, zipped for apps that refuse .html attachments
