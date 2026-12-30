@@ -181,3 +181,13 @@ h3{margin:14px 0 6px;font-size:16px;font-weight:600}
 .geared.touch.wide #panel #levers{grid-template-rows:repeat(4,44px)}
 .geared.touch.tall:not(.in-menu) #view{bottom:calc(min(372px,51%) + var(--b))}
 @media (max-width:350px){.touch.tall #levers button{font-size:13px}}
+
+/* Autopilot: three settings and the waypoint button, on the left of the view */
+#ap{grid-column:1;grid-row:1;justify-self:start;width:196px;display:grid;gap:4px;background:#0c3442d9;border-radius:10px;padding:6px;pointer-events:auto}#info:not([hidden])+#ap{margin-top:70px}
+#ap div{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center}#ap p{margin:0;line-height:1.15}#ap small{display:block;font-size:13px;color:var(--dim)}#ap b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+#ap button{padding:0;background:#14485a;touch-action:none}#ap div button{font-size:24px}#ap button.on{background:var(--red)}#apNav{font-size:15px}
+.touch.tall #ap{width:172px}.touch.wide #ap{position:absolute;left:0;top:0;width:auto;grid-template-columns:repeat(3,142px);gap:4px 8px}.touch.wide #apNav{min-height:36px;grid-column:1/4}
+@media (min-width:1000px){#btns{flex-wrap:nowrap}#btns button{white-space:nowrap}}
+@media (max-height:700px){.touch.tall #btns button{min-height:36px}.touch.tall #btns{gap:5px}.touch.tall #map{width:84px;height:84px}}
+.touch #btns button.on{background:var(--red)}.touch.wide #ap{grid-template-columns:repeat(3,150px)}.touch.wide #ap b{font-size:15px}
+@media (max-height:700px){.touch.tall #ap{width:150px;gap:3px;padding:5px}.touch.tall #ap div{grid-template-columns:38px minmax(0,1fr) 38px}.touch.tall #ap button{min-height:34px}.touch.tall #ap b{font-size:15px}.touch.tall #ap small{font-size:11px}#apNav{font-size:14px}}

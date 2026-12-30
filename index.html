@@ -11,7 +11,7 @@
 <title>Island flight sim</title>
 <meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, stunt biplane, airliner, two jumbo jets, an F-22, an SR-71 Blackbird or seaplanes over a round planet with continents, islands and polar ice. Tour freely with waypoints on a globe map, race a ring course, score a landing, fly a circuit, or dogfight the computer. Pilots have names and share scores by link. Touch, keyboard and gamepad controls, yaw slider, dials, full screen, day and night. Also: airplane game, fighter jet simulator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=231cfe25">
+<link rel="stylesheet" href="style.css?v=7c55d7fc">
 </head>
 <body class="in-menu">
 <main id="view">
@@ -20,11 +20,12 @@
   <div id="marker" hidden><i></i><span></span></div>
   <div id="top">
     <div id="info" hidden><b></b><span></span></div>
+    <div id="ap" role="group" aria-label="Autopilot" hidden></div>
     <div id="hp" hidden><span>You</span><u><i></i></u><span>Enemy</span><u><i></i></u></div>
     <p id="hint" role="status" hidden></p>
     <div id="side">
       <canvas id="map" role="button" aria-label="Open the world map"></canvas>
-      <div id="btns"><button id="bPause">Pause</button><button id="bCam">View</button><button id="bSound">Sound on</button><button id="bFull" hidden>Full screen</button></div>
+      <div id="btns"><button id="bPause">Pause</button><button id="bCam">View</button><button id="bAuto">Autopilot</button><button id="bSound">Sound on</button><button id="bFull" hidden>Full screen</button></div>
     </div>
   </div>
 </main>
@@ -55,6 +56,7 @@
 <script src="js/terrain.js?v=13613928"></script>
 <script src="js/craft.js?v=c94e6f5a"></script>
 <script src="js/flight.js?v=d1c8a7d6"></script>
+<script src="js/autopilot.js?v=4eab3d51"></script>
 <script src="js/dogfight.js?v=c944a75f"></script>
 <script src="js/online.js?v=b495fac4"></script>
 <script src="js/arena.js?v=646ad75a"></script>
@@ -66,6 +68,6 @@
 <script src="js/hud.js?v=d5376376"></script>
 <script src="js/planet.js?v=f06ae8c6"></script>
 <script src="js/atlas.js?v=2df41758"></script>
-<script src="js/main.js?v=dbd27eb7"></script>
+<script src="js/main.js?v=8d5df20e"></script>
 </body>
 </html>
