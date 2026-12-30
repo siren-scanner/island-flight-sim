@@ -20,7 +20,7 @@ const Dogfight = (() => {
   const reach = K => clamp(K.cruise * 11, 620, 1100); // useful gun range for this aircraft's speed
 
   function create(craft, level, at, hdg, rnd = Math.random) {
-    const K = Hangar[craft], h = hdg * Math.PI / 180, foe = Fl.create(...at, hdg, pace(K), K.air, craft); foe.gear = K.vGear ? 0 : 1;
+    const K = Hangar[craft], h = hdg * Math.PI / 180, foe = Fl.create(...at, hdg, pace(K), K.air, craft); foe.gear = K.vGear || K.floats ? 0 : 1;
     return { craft, level, rnd, foe, me: 100, him: 100, t: 0, shots: [], gun: 0, foeGun: 0, burst: 0, rest: 3, line: h, climb: 0, bank: 0, speed: pace(K), quiet: 0, push: 0, clear: 0, out: 1, lift: 0, threat: 0, dodge: 0, side: 1, dream: 0, think: 0, fell: 0, fired: 0, hits: 0 };
   }
 

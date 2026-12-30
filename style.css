@@ -175,3 +175,9 @@ h3{margin:14px 0 6px;font-size:16px;font-weight:600}
 #opts .row{display:flex;gap:8px}#field{flex:1;min-height:44px;font:600 16px/1 inherit;font-family:inherit;color:var(--ink);background:#0c3442;border:1px solid var(--line);border-radius:8px;padding:0 10px}
 @media (max-height:560px){#aZoom{top:calc(66px + var(--t));transform:none;grid-auto-flow:column;align-items:center}#aFoot{grid-template-columns:auto minmax(0,1fr) auto;padding-top:6px;padding-bottom:calc(6px + var(--b))}#aFoot p{max-width:22ch;font-size:14px;line-height:1.25}#aList{grid-area:1/2}#aClear{grid-area:1/3}#aFoot:has(#aClear[hidden]) p{max-width:none}}
 #rud i{font-style:normal;font-weight:600;font-size:13px;line-height:1;color:#fff;display:grid;place-items:center}
+#levers button{white-space:nowrap}
+.geared:not(.touch) #panel{grid-template-columns:62px minmax(0,1fr) 196px}.geared:not(.touch) #panel #levers{grid-template:1fr 1fr 34px/1fr 1fr}.geared:not(.touch) #bBrake,.geared:not(.touch) #rud{grid-column:1/3}
+.geared.touch.tall #panel{height:calc(min(372px,51%) + var(--b))}.geared.touch.tall #panel #levers{grid-template-rows:repeat(4,minmax(0,46px))}
+.geared.touch.wide #panel #levers{grid-template-rows:repeat(4,44px)}
+.geared.touch.tall:not(.in-menu) #view{bottom:calc(min(372px,51%) + var(--b))}
+@media (max-width:350px){.touch.tall #levers button{font-size:13px}}

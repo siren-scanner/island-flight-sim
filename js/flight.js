@@ -20,7 +20,7 @@ const Flight = (() => {
     const K = Hangar[craft], h = hdg * Math.PI / 180, al = speed && K.sched ? clamp((K.M * G / (.6125 * Math.exp(-y / 9500) * speed * speed * K.S) - K.lift[0] - flap / 3 * K.lift[2]) / K.lift[1], -.05, .3) : 0,
       sit = (speed ? al : K.sit || 0) / 2, q = mul([0, Math.sin(-h / 2), 0, Math.cos(h / 2)], [Math.sin(sit), 0, 0, Math.cos(sit)]);
     return {
-      craft, gear: K.vGear && speed > K.vGear ? 0 : 1, air: 0, mach: 0,
+      craft, gear: speed && (K.vGear || K.floats) ? 0 : 1, gearDown: !(speed && (K.vGear || K.floats)), air: 0, mach: 0,
       p: [x, y, z], q, v: [Math.sin(h) * speed, 0, -Math.cos(h) * speed], w: [0, 0, 0],
       thr, rpm: thr, flap, flapPos: flap, trim: 0, hold: 0, line: h, bias: 0,
       ctl: { x: 0, y: 0, r: 0 }, ground: false, crashed: null, touch: null,
@@ -30,6 +30,11 @@ const Flight = (() => {
 
   // The F-22's flight computer. The pilot asks for roll and pitch; it works out the rates that keep the nose in line with
   // the turn, inside the angle and g limits, and drives the aircraft straight to them. No limit is chased after the fact, so nothing hunts.
+  // Stick centred in a climb: keep only as much of it as the engine can hold without losing speed, at most 10 degrees, and settle the nose down to that
+  function settle(s, path, V, dt) {
+    const gain = s.lastV ? clamp((V - s.lastV) / dt, -12, 12) : 0; s.gain = (s.gain || 0) + (gain - (s.gain || 0)) * Math.min(1, dt * 1.5); s.lastV = V;
+    const most = clamp(path + s.gain / G, 0, .17); if (s.hold > most) s.hold -= Math.min(dt * .07, (s.hold - most) * dt * 1.5);
+  }
   const YAWBANK = .1; // with assistance, rudder also leans the wings a little so the turn carries on
   function computer(s, inp, dt, env, K, { sky, V, Vd, Q, al, be, pr, qr, rr }) { // sky: which way is up, as the aircraft sees it
     const { hand, M, S, lift, top } = K, U = Math.max(V, 25);
@@ -43,8 +48,8 @@ const Flight = (() => {
     if (env.assist) {
       const path = Math.asin(clamp(s.v[1] / Vd, -1, 1)); p = clamp(2.4 * (inp.x * hand.bank + inp.r * YAWBANK - mu), -hand.p, hand.p);
       if (V < hand.slow && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12);
-      let rate; const turn = G * Math.tan(clamp(mu, -1.35, 1.35)) / U * sb * Math.cos(path);
-      if (Math.abs(inp.y) > .04) { const steepest = hand.up * (.3 + .7 * Math.max(cb, 0) ** .5), room = clamp(((inp.y > 0 ? steepest : .55) - path * Math.sign(inp.y)) / .35, 0, 1); /* banked, a pull tightens the turn instead of spiralling up */ rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .5 * Math.max(cb, 0); }
+      settle(s, path, V, dt); let rate; const turn = G * Math.tan(clamp(mu, -1.35, 1.35)) / U * sb * Math.cos(path);
+      if (Math.abs(inp.y) > .04) { const steepest = hand.up * (.3 + .7 * Math.max(cb, 0) ** .5), room = clamp(((inp.y > 0 ? steepest : .55) - path * Math.sign(inp.y)) / .35, 0, 1); /* banked, a pull tightens the turn instead of spiralling up */ rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .25 * Math.max(cb, 0); }
       else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q) / Math.max(cb, .35);
       q = hold + clamp(2.6 * (turn + rate - hold) / slope, -1.1, 1.1); // aims the flight path, not just the nose, so it holds as the speed falls
     } else { p = inp.x * 3.6 * clamp(V / 120, .35, 1); q = inp.y * (inp.y > 0 ? .95 : .5); }
@@ -73,12 +78,8 @@ const Flight = (() => {
     s.rpm += (s.thr - s.rpm) * Math.min(1, dt * K.spool);
     s.flapPos += clamp(s.flap - s.flapPos, -dt * .7, dt * .7);
     const fl = s.flapPos / 3;
-    // The wheels fold away by themselves with speed and come back as you slow down
-    if (K.floats) { // seaplane wheels: out over land, away over open water
-      const near = q => env.height(p[0] + v[0] * q, p[2] + v[2] * q) > -2.5;
-      s.gearDown = !s.keepUp && (near(0) || near(2.5) || near(5)); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1);
-    }
-    if (K.vGear && !s.keepUp) { s.gearDown = s.ground || V < K.vGear * (s.gear > .5 ? 1.12 : 1); s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1); }
+    // Wheels that fold follow the pilot's lever
+    if (K.vGear || K.floats) s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1);
     s.air += clamp((s.ground ? 0 : inp.brake) - s.air, -dt * 2, dt * 2);
     // Control gains are set for the trainer at cruise; keep other aircraft feeling the same whatever their size and speed
     const qs = Math.max(Q, 60) * S, vec = (K.vector || 0) * s.rpm * M / I[0];
@@ -107,10 +108,10 @@ const Flight = (() => {
         const wantP = clamp(2.4 * (wantBank - s.bank), -hand.p, hand.p);
         a = rollFor(wantP);
         if (V < hand.slow * (1 - fl * .1) && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12); // ease the nose down before the speed runs out
-        let rate;
+        settle(s, path, V, dt); let rate;
         if (Math.abs(inp.y) > .04) {
           const room = clamp(((inp.y > 0 ? hand.up : .55) - s.pitch * Math.sign(inp.y)) / .15, 0, 1);
-          rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .5;
+          rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; s.hold = path + rate * .25;
         } else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q);
         const cb = Math.cos(s.bank), wantQ = (rate + rr * Math.sin(s.bank)) / (Math.abs(cb) < .3 ? .3 * Math.sign(cb || 1) : cb);
         // Never ask for more than the wing has left: qHold is the pitch rate that keeps the present angle
@@ -127,7 +128,13 @@ const Flight = (() => {
       s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.9, .9); e = trimE + s.bias + err * 1.6 * ge_;
       if (al > .95) e -= ge_ * 12 * (al - .95 + Math.max(0, qr) * .4); // the computer lets the nose go past 50 degrees
       r += gr * (2.2 * be - .3 * rr);
-    } else { if (!s.ground) r *= .4; a = inp.x; e = inp.y + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0); }
+    } else {
+      if (!s.ground) r *= .4; a = inp.x;
+      // The trim wheel looks after itself: it balances the aircraft for level flight at the present speed, so the nose neither climbs nor drops with the stick centred
+      const level = clamp((M * G * Math.max(up[1], .3) / (Math.max(Q, 60) * S) - K.lift[0] - fl * K.lift[2]) / K.lift[1], -.08, hand.al), want = s.ground ? 0 : clamp((K.pitch[1] * level - K.pitch[0] + fl * .02) / K.pitch[3], -.5, .5);
+      s.auto = (s.auto || 0) + (want - (s.auto || 0)) * Math.min(1, dt * 1.5);
+      e = inp.y + s.auto + s.trim - (K.sched && s.ground ? 6 * Math.max(0, s.pitch - .24) : 0);
+    }
     a = clamp(a, -1, 1); e = clamp(e, -1, 1); r = clamp(r, -1, 1);
     s.ctl.x = a; s.ctl.y = e; s.ctl.r = r;
 

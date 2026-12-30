@@ -285,7 +285,8 @@ const Scene3 = (() => {
 
   const lampPx = { value: 1 };
   // ---------- airfields ----------
-  let lamps, papis, socks; const flatMat = o => lam({ ...o, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -8 });
+  let lamps, papis, socks; // Paving lies in layers only centimetres apart; from far off each layer needs its own nudge towards the eye, or they flicker through each other
+  const flatMat = (o, y = .04) => lam({ ...o, polygonOffset: true, polygonOffsetFactor: -5 - y * 50, polygonOffsetUnits: -8 - y * 800 });
   function runwayTexture(f) {
     const c = document.createElement('canvas'), W = f.big ? 512 : 256, L = 4096; c.width = W; c.height = L;
     const g = c.getContext('2d'), px = W / f.wid, py = L / f.len;
@@ -323,7 +324,7 @@ const Scene3 = (() => {
   // The international airport's buildings, between its two runways. Its runways point east and west, so walls line up with the axes.
   function airport(f, { obstacles, blocks }) {
     const E = f.elev, cx = f.x, cz = f.z + (f.lo + f.hi) / 2, m = lam({ vertexColors: true, flatShading: true });
-    const pave = (x, z, w, l, col, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), flatMat({ color: col })); o.position.set(x, E + y, z); o.receiveShadow = true; root.add(o); };
+    const pave = (x, z, w, l, col, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), flatMat({ color: col }, y)); o.position.set(x, E + y, z); o.receiveShadow = true; root.add(o); };
     const solid = (x, z, w, l, h) => blocks.push([x - w / 2, x + w / 2, z - l / 2, z + l / 2, E + h]);
     const TAR = '#5b5e62', CON = '#a3a6a4', YEL = '#e3b72c', parts = [], put = (w, h, l, x, y, z, col, hard) => { parts.push([box(w, h, l, x - cx, y + h / 2, z - cz), col]); if (hard !== 0) solid(x, z, w, l, y + h); };
     pave(cx, cz, 1500, 560, CON, .03);
@@ -380,10 +381,10 @@ const Scene3 = (() => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), mat), [x, z] = at(al, ac);
       m.position.set(x, f.elev + y, z); m.rotation.y = ry; m.receiveShadow = true; root.add(m);
     };
-    slab(0, 0, f.wid + 26, f.len + 60, flatMat({ color: '#7c9a4a' }), .02);
+    slab(0, 0, f.wid + 26, f.len + 60, flatMat({ color: '#7c9a4a' }, .02), .02);
     const tar = flatMat({ color: '#63666a' });
     if (!f.big) { slab(-f.len * .12, 78, 62, 190, tar, .04); slab(-f.len * .12, 33, 40, 14, tar, .04); }
-    slab(0, 0, f.wid, f.len, flatMat({ map: runwayTexture(f) }), .06);
+    slab(0, 0, f.wid, f.len, flatMat({ map: runwayTexture(f) }, .06), .06);
 
     if (!f.big) {
     const hangar = merge([[new THREE.CylinderGeometry(12, 12, 26, 14, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(0, 0, 0), '#b9c0c2'], [box(18, 8, .4, 0, 4, 13), '#c9372c'], [box(18, 8, .4, 0, 4, -13), '#47545b']]);

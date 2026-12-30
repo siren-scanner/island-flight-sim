@@ -39,7 +39,7 @@ const Craft = (() => {
       dial: { max: 200, step: 10, lab: [50, 100, 150], green: [56, 150], amber: [150, 185], red: [185, 200] }
     },
     seaplane: {
-      name: 'Floatplane', about: 'Floatplane: lands on water or on a runway. Small wheels fold out of the floats by themselves over land.',
+      name: 'Floatplane', about: 'Floatplane: lands on water or on a runway. Put the small wheels down for a runway, and up for water.',
       M: 1250, S: 17.6, B: 11, C: 1.6, I: [2300, 3200, 1650], aS: .28, h: 1.9, wl: 1.36, base: 2.3, side: .6, sched: 1,
       lift: [.28, 4.7, .75], drag: [.037, .055, .05, .004, 0], push: (r, V) => r * Math.min(5000, 168000 / Math.max(V, 1)), spool: 1.8,
       pitch: [.035, .9, 13, .36], roll: [.47, .08], yaw: [.08, .12, .04],

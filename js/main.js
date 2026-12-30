@@ -27,8 +27,8 @@
   $('o-craft').insertAdjacentHTML('beforeend', '<p id="about"></p>');
   $('o-level').insertAdjacentHTML('beforeend', '<p id="foeSays"></p>');
   const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => (cfg.craft === 'trainer' ? k : k + '.' + cfg.craft) + Scores.suffix(); // scores are kept per aircraft
-  const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Yaw (rudder) left, right</dd><dt>N</dt><dd>World map</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>T G</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
-  const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Yaw</dt><dd>Slide to swing the nose left or right</dd><dt>Small map</dt><dd>Tap for the world map and waypoints</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
+  const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Yaw (rudder) left, right</dd><dt>N</dt><dd>World map</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>G</dt><dd>Landing gear up, down</dd><dt>T Y</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
+  const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Gear</dt><dd>Tap to raise or lower the wheels, on planes that can</dd><dt>Yaw</dt><dd>Slide to swing the nose left or right</dd><dt>Small map</dt><dd>Tap for the world map and waypoints</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
 
   const DOGKEYS = '<dl><dt>↓ ↑ ← →</dt><dd>Steer</dd><dt>Space</dt><dd>Fire</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>B</dt><dd>Airbrake</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>', DOGTOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Hold Fire, set the throttle</dd><dt>Brake</dt><dd>Airbrake, to turn tighter</dd></dl>';
 
@@ -88,16 +88,16 @@
     course = cfg.mode === 'rings' ? COURSE : cfg.mode === 'circuit' ? circuit(f) : []; hits = swerve = 0; leftTar = false;
     Scene3.setRings(course, k.gate);
     const back = f.id === 'stonehook' && cfg.mode !== 'land' ? -1 : 1; // depart away from the mountain
-    if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.fight || k.air); s.gear = s.gearDown = k.vGear ? 0 : 1; s.keepUp = true; gearWas = s.gearDown; flown = true; Scene3.setFoe(id); }
+    if (cfg.mode === 'dog') { let g = 0; for (let i = 0; i < 9; i++) g = Math.max(g, height(700 + (i % 3 - 1) * 900, 3300 + ((i / 3 | 0) - 1) * 900)); const o = Dogfight.setup(id, cfg.level, 700, 3300, g); duel = o.F; s = make(...o.me, 0, Dogfight.pace(k), k.fight || k.air); s.keepUp = true; flown = true; Scene3.setFoe(id); }
     else if (Net.room?.m === 'fight') { const old = lastArena; arena = Arena.create(); if (old?.code === Net.room.code) { arena.lost = old.lost; if (old.hp === 100) arena.safe = Math.max(0, s.crashed ? 4 : old.safe); else if (old.hp > 0) { arena.lost++; if (old.by) Net.down(old.by); } } // starting again while damaged counts as being shot down
-      arena.code = Net.room.code; lastArena = arena; let g = 0; for (let i = 0; i < 25; i++) g = Math.max(g, height(700 + (i % 5 - 2) * 950, 3300 + ((i / 5 | 0) - 2) * 950)); const o = Arena.spot(Net.room.slot + spotN++, g); s = make(o.x, o.y, o.z, o.hdg, Dogfight.pace(k), k.fight || k.air); if (k.vGear || k.floats) s.gear = 0; s.gearDown = false; s.keepUp = true; gearWas = false; flown = true; }
+      arena.code = Net.room.code; lastArena = arena; let g = 0; for (let i = 0; i < 25; i++) g = Math.max(g, height(700 + (i % 5 - 2) * 950, 3300 + ((i / 5 | 0) - 2) * 950)); const o = Arena.spot(Net.room.slot + spotN++, g); s = make(o.x, o.y, o.z, o.hdg, Dogfight.pace(k), k.fight || k.air); s.keepUp = true; flown = true; }
     else if (cfg.mode === 'rings') s = make(700, 150, 100, 0, Math.min(k.cruise, k.jet ? 110 : 80), k.level / 100);
-    else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); flown = true; }
+    else if (cfg.mode === 'land') { const far = 2700 * k.vref / 33, d = f.len / 2 + far; s = make(f.x - f.dx * d, f.elev + far * .061, f.z - f.dz * d, f.hdg, k.vref * 1.21, k.down / 100, k.lift[2] ? 1 : 0); if (!f.water) { s.gear = 1; s.gearDown = true; } flown = true; }
     else if (cfg.start === 'air') { const n = cfg.mode === 'multi' && Net.room ? Net.room.slot : 0, d = -back * Math.ceil(n / 2) * 70, c = n ? (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 60 : 0; // in company, a V formation
       s = make(f.x + f.dx * d + f.rx * c, Math.max(f.elev, 0) + 330, f.z + f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), k.cruise, k.air); flown = true; }
     else { const n = cfg.mode === 'multi' && Net.room ? Net.room.slot : 0, d = back * (f.len / 2 - 40 - Math.ceil(n / 2) * 45), c = n ? (n % 2 ? 1 : -1) * f.wid * .22 : 0; // in company, line up in a staggered row
-      s = make(f.x - f.dx * d + f.rx * c, f.water ? k.wl : f.elev + k.h + .02, f.z - f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); if (f.water) { s.gear = 0; s.gearDown = false; } gearWas = s.gearDown; }
-    setThr(s.thr); flapLabel(); Scene3.arrive(s.p); headTo = -1;
+      s = make(f.x - f.dx * d + f.rx * c, f.water ? k.wl : f.elev + k.h + .02, f.z - f.dz * d + f.rz * c, f.hdg + (back < 0 ? 180 : 0), 0, 0, k.takeoffFlap || 0); if (f.water) { s.gear = 0; s.gearDown = false; } }
+    setThr(s.thr); flapLabel(); gearLabel(); $('bGear').hidden = !folds() || s.keepUp; document.body.classList.toggle('geared', !$('bGear').hidden); Scene3.arrive(s.p); headTo = -1;
   }
   function setState(n) {
     if (n !== state) Atlas.close(); state = n; document.body.classList.toggle('in-menu', n === 'menu'); $('shade').hidden = n !== 'card'; if (n !== 'fly') { hint(''); $('marker').hidden = true; held.clear(); }
@@ -233,10 +233,21 @@
   const FL = ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps 30°'];
   const flapLabel = () => { $('bFlap').disabled = !K().lift[2]; $('bFlap').textContent = K().lift[2] ? FL[s.flap] : 'No flaps'; $('bFlap').classList.toggle('on', s.flap > 0); };
   const flap = d => { if (!K().lift[2]) return; s.flap = d ? clamp(s.flap + d, 0, 3) : (s.flap + 1) % 4; flapLabel(); };
+  const folds = () => K().vGear || K().floats, gearLabel = () => { $('bGear').textContent = s.gearDown ? 'Gear down' : 'Gear up'; $('bGear').classList.toggle('on', s.gearDown); };
+  function gear() {
+    if (!folds() || s.keepUp || s.crashed) return;
+    if (s.gearDown && s.ground && !s.water) return say('The landing gear stays down while the plane is standing on it.', 3);
+    s.gearDown = !s.gearDown; gearLabel(); say(s.gearDown ? 'Landing gear coming down' : 'Landing gear coming up', 1.8); Sound.burst(170, 1.1, .25);
+  }
+  // Where this descent would touch down: is the landing gear wrong for it?
+  function gearWarning() {
+    if (!folds() || s.keepUp || s.gearDown || s.ground || s.vs > -.5 || s.agl > 150 || s.ias > K().vref * 1.7) return false;
+    const T = Math.min(s.agl / -s.vs, 60); return !K().floats || height(s.p[0] + s.v[0] * T, s.p[2] + s.v[2] * T) > -.5;
+  }
   function setThr(v) { s.thr = clamp(v, 0, 1); const p = Math.round(s.thr * 100), e = $('thr'); e.querySelector('b').textContent = p; e.setAttribute('aria-valuenow', p); e.querySelector('i').style.top = `calc(24px + (100% - 74px) * ${1 - s.thr})`; }
   const KEYMAP = {
     KeyF: () => flap(1), KeyV: () => flap(-1), KeyC: () => nextCam(), KeyN: openMap, KeyM: () => $('bSound').click(), KeyR: again, KeyP: pause, Escape: pause,
-    KeyT: () => { s.trim = clamp(s.trim + .02, -.4, .4); }, KeyG: () => { s.trim = clamp(s.trim - .02, -.4, .4); }
+    KeyT: () => { s.trim = clamp(s.trim + .02, -.4, .4); }, KeyG: gear, KeyY: () => { s.trim = clamp(s.trim - .02, -.4, .4); }
   };
   const inFlight = new Set(); // keys pressed while flying: letting one go must not press a button on a card that has just opened
   addEventListener('keydown', e => {
@@ -244,7 +255,7 @@
     if (state === 'card' && (e.code === 'Escape' || e.code === 'KeyP') && $('cTitle').textContent === 'Paused') return fly();
     if (state !== 'fly' || e.metaKey || e.ctrlKey) return;
     if (/^Arrow|Space/.test(e.code)) e.preventDefault();
-    held.add(e.code); if (!e.repeat || /Key[TG]/.test(e.code)) KEYMAP[e.code]?.();
+    held.add(e.code); if (!e.repeat || /Key[TY]/.test(e.code)) KEYMAP[e.code]?.();
   });
   addEventListener('keyup', e => { held.delete(e.code); if (inFlight.delete(e.code) && state !== 'fly') e.preventDefault(); });
   addEventListener('blur', () => { held.clear(); });
@@ -278,7 +289,7 @@
   drag($('rud'), e => { const b = $('rud').getBoundingClientRect(), c = b.left + b.width / 2; rx = Math.abs(e.clientX - c) < 24 ? e.clientX : c; $('rud').classList.add('on'); moveRud(e); }, moveRud, () => { rud = 0; rk.style.transform = ''; $('rud').classList.remove('on'); });
   let fireBtn = false; drag($('bFire'), () => { fireBtn = true; $('bFire').classList.add('on'); }, () => { }, () => { fireBtn = false; $('bFire').classList.remove('on'); });
   drag($('bBrake'), () => { brakeBtn = true; $('bBrake').classList.add('on'); }, () => { }, () => { brakeBtn = false; $('bBrake').classList.remove('on'); });
-  $('bFlap').onclick = () => flap(0); $('bPause').onclick = pause;
+  $('bFlap').onclick = () => flap(0); $('bGear').onclick = gear; $('bPause').onclick = pause;
   $('bCam').onclick = () => nextCam();
   // Full screen. iPhones only allow it for videos, so there the menu explains the Home Screen route instead.
   const root = document.documentElement, isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -303,7 +314,9 @@
     if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[armed() ? 1 : 0]?.pressed; inp.fire ||= armed() && !!pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
     const soft = v => Math.sign(v) * Math.abs(v) ** 1.5; // finer control near the centre
     const analog = stick.x || stick.y;
-    x = clamp(x + soft(stick.x), -1, 1); y = clamp(y + soft(stick.y) * sgn, -1, 1);
+    // A thumb never rests exactly in the middle, and slides up or down a little as it steers: ignore that, or the nose creeps
+    const dead = (v, d) => Math.sign(v) * Math.max(Math.abs(v) - d, 0) / (1 - d);
+    x = clamp(x + soft(dead(stick.x, .05)), -1, 1); y = clamp(y + soft(dead(stick.y, .14 + .12 * Math.abs(stick.x))) * sgn, -1, 1);
     const go = (a, b, up) => a + clamp(b - a, -dt * up, dt * up), rate = analog ? 9 : 2.8;
     inp.x = go(inp.x, x, x ? rate : 5); inp.y = go(inp.y, y, y ? rate : 5); r = clamp(r + rud, -1, 1); inp.r = go(inp.r, r, 3.5);
     inp.steer = clamp(inp.r + inp.x, -1, 1); if (s.ground && !r) inp.r = go(inp.r, inp.x * .6, 3.5);
@@ -353,8 +366,8 @@
       const a = (calm ? .8 : .8 + t * .05), o = V([Math.sin(a), .23, Math.cos(a)]).multiplyScalar(K().cam * (tall ? 2.05 : 1.16));
       cam.position.copy(p).add(o.applyAxisAngle(Y, -s.hdg)); cam.up.copy(Y); cam.lookAt(p); fov = tall ? 50 : 46;
     } else if (cockpit) {
-      near = .15; fov = tall ? 72 : 62; cam.position.copy(p).add(V(K().eye).applyQuaternion(q));
-      cam.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(X, -.04)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, look.yaw)).multiply(new THREE.Quaternion().setFromAxisAngle(X, look.pitch));
+      near = .3; fov = tall ? 72 : 62; cam.position.copy(p).add(V(K().eye).applyQuaternion(q));
+      cam.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(X, tall ? -.12 : -.04)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, look.yaw)).multiply(new THREE.Quaternion().setFromAxisAngle(X, look.pitch));
     } else if (camMode === 2 || s.crashed) {
       if (!flyby || flyby.distanceTo(p) > Math.max(330, s.ias * 5)) {
         flyby = s.crashed ? cam.position.clone() : p.clone().add(V(s.v).multiplyScalar(4)).add(V([Math.cos(s.hdg), 0, Math.sin(s.hdg)]).multiplyScalar(K().cam * 1.7)).add(V([18, 0, 18]).multiplyScalar(s.ias < 3 ? 1 : 0));
@@ -410,9 +423,9 @@
   }
   const WHY = { shot: ['Shot down', 'When they get behind you, turn hard towards them. Get behind them to do real damage.'], collide: ['You collided', 'Turn away sooner when you meet head on.'], water: ['In the water', 'The sea came up faster than expected.'], ground: ['Hit the ground', 'Watch your height, and leave room to turn.'], object: ['Hit an obstacle', 'Buildings, towers and parked aircraft are solid.'], hard: ['Landing too hard', 'Aim to touch down below 500 feet per minute: raise the nose just before the wheels meet the runway.'] };
 
-  let gearWas = 1, machWas = 0;
-  function extras() { // gear calls, vapour and the sound barrier
-    const k = K(); if ((k.vGear || k.floats) && !s.ground && s.gearDown !== gearWas) say(s.gearDown ? 'Wheels coming down' : 'Wheels up', 1.8); gearWas = s.gearDown;
+  let gearHorn = false, machWas = 0;
+  function extras() { // vapour and the sound barrier
+    const k = K();
     if (!k.jet || k.run || s.crashed) return;
     if (s.mach >= 1 && machWas < 1) { say('Through the sound barrier', 2.5); Sound.burst(70, 1.6, 1); for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, w = Flight.rot(s.q, [Math.cos(a) * 5, Math.sin(a) * 4, 1]); Scene3.puff(s.p[0] + w[0], s.p[1] + w[1], s.p[2] + w[2], { spread: 1, vx: s.v[0] * .96, up: s.v[1] * .96, vz: s.v[2] * .96, size: 3, grow: 9, life: .6, a: .4, c: [1, 1, 1] }); } }
     machWas = s.mach;
@@ -447,7 +460,7 @@
       endT = t + 1.8; Sound.burst(s.crashed === 'water' ? 500 : 160, 1.4, .9); const w = s.crashed === 'water';
       for (let i = 0; i < 70; i++) Scene3.puff(s.p[0], s.p[1], s.p[2], w ? { spread: 11, up: 12 + Math.random() * 14, fall: 14, size: 2, grow: 3, life: 2.4, a: .75, c: [.92, .97, 1] } : { spread: 8, up: 3 + Math.random() * 8, size: 2.5, grow: 5, life: 3.2, a: .5, c: i % 3 ? [.24, .22, .21] : [.6, .5, .4] });
     }
-    if (s.crashed) { if (t > endT) { if (arena) { const by = Net.peers.get(arena.by); again(); return say(by ? `${by.n} shot you down. Back in the fight.` : 'Back in the fight.', 3); } const [a, b] = WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], [Net.room ? 'Leave room' : 'Change flight', toMenu]]); } return; }
+    if (s.crashed) { if (t > endT) { if (arena) { const by = Net.peers.get(arena.by); again(); return say(by ? `${by.n} shot you down. Back in the fight.` : 'Back in the fight.', 3); } const [a, b] = s.crashed === 'ground' && folds() && !s.keepUp && s.gear < .9 && s.vs > -8 && Math.abs(s.bank) < .3 ? ['Landed with the gear up', `Lower the landing gear before you touch down: ${touch ? 'tap the Gear button' : 'press G'}. It takes two seconds.`] : WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], [Net.room ? 'Leave room' : 'Change flight', toMenu]]); } return; }
 
     if (cfg.mode === 'circuit') {
       const l = World.local(f, s.p[0], s.p[2]);
@@ -489,7 +502,8 @@
   }
 
   function overlay() {
-    let m = coaching(), warn = false; if (sayT > 0) m = sayTxt;
+    let m = coaching(), warn = false; if (!s.ground && s.gearDown && folds() && s.vs > 1 && s.agl > 25 && s.agl < 300 && s.thr > .5) m = `Raise the landing gear: ${touch ? 'tap Gear' : 'press G'}.`; if (sayT > 0) m = sayTxt;
+    const up = gearWarning(); if (up) { m = `Landing gear is up. ${touch ? 'Tap Gear' : 'Press G'} to lower it.`; warn = true; if (!gearHorn) Sound.chime(300); } gearHorn = up;
     if (s.stall) { m = 'Stall: lower the nose'; warn = true; } else if (!s.ground && s.vs < -9 && s.agl < Math.max(90, -s.vs * 5) && !s.crashed) { m = 'Pull up'; warn = true; }
     hint(s.crashed ? '' : m, warn);
     const info = $('info'); info.hidden = !course.length && !Net.room; if (Net.room) { info.firstChild.textContent = arena ? `${Net.room.k} down, ${arena.lost} lost` : Net.room.code; info.lastChild.textContent = `${arena ? Net.room.code + ', ' : ''}${Net.peers.size + 1} ${Net.peers.size ? 'players' : 'player'}`; }
@@ -577,6 +591,6 @@
   // Say what went wrong on screen, since most players cannot open a console
   addEventListener('error', e => { if (e.message && e.message !== 'Script error.') { $('hint').hidden = false; $('lead').textContent = $('hint').textContent = 'Something broke: ' + e.message + ' (' + String(e.filename).split('/').pop().slice(0, 30) + ':' + e.lineno + ', ' + cfg.craft + ')'; } });
   const start = d => boot(d ?? {});
-  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get gl() { return renderer; }, get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; }, look: (y, p) => { look.yaw = y; look.pitch = p; } };
+  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get gl() { return renderer; }, get camMode() { return camMode; }, get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; }, look: (y, p) => { look.yaw = y; look.pitch = p; } };
   setTimeout(() => window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data), 30);
 }

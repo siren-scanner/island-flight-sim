@@ -2,7 +2,7 @@
 const Atlas = (() => {
   const { R, clamp, fields } = World, $ = id => document.getElementById(id), PI = Math.PI;
   let box, gc, oc, img, open = false, opt, lat = 0, lon = 0, zoom = 300, W = 0, H = 0, mid = 0, dpr = 1, fit = 200, dirty = 0, note = '';
-  const fine = { row: 0, on: false }, el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const fine = { on: false }, el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const names = []; for (const l of World.lands) if (l.name) names.push([l.name, l.p]); names.push(['Meridian Islands', World.regions[0].c]);
   const spots = fields.filter(f => !f.twin).map(f => ({ f, p: World.place(f) })), dist = d => d < 9950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 1000) + ' km';
   const TO = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'], way = h => TO[Math.round(h / PI * 4) % 8];
@@ -14,37 +14,49 @@ const Atlas = (() => {
   const toScreen = p => { const z = dot(p, C); return { x: W / 2 + dot(p, E) * zoom, y: mid - dot(p, N) * zoom, z, on: z > .02 }; };
   function toGlobe(x, y) { const a = (x - W / 2) / zoom, b = (mid - y) / zoom, q = 1 - a * a - b * b; if (q < 0) return null; const c = Math.sqrt(q); return [0, 1, 2].map(i => E[i] * a + N[i] * b + C[i] * c); }
   const look = p => { [lat, lon] = World.latlon(p); };
-  const change = () => { dirty = 1; fine.row = 0; fine.on = false; };
+  const change = () => { dirty = 1; fine.on = false; };
 
   // ---------- the ground ----------
-  // While you move it the globe comes from a stored picture. Once it is still, and close enough for that picture to look soft, it is redrawn from the real ground, a few rows at a time.
-  let pic, buf, small, sctx; const PW = 2048, PH = 1024;
+  // While you move it the globe comes from a stored picture. Once it is still, and close enough for that picture to look soft, it is redrawn from the real ground and melts in when finished.
+  let pic, buf, next, shot, mixT = 0; const PW = 3072, PH = 1536;
   function load() { if (img) return; img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = PW; c.height = PH; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0); pic = g.getImageData(0, 0, PW, PH).data; change(); }; img.src = PLANET; }
   function size() {
     const r = box.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(devicePixelRatio || 1, 2); mid = (H - $('aFoot').offsetHeight) / 2; fit = Math.min(W, H - $('aFoot').offsetHeight - (W > H ? 0 : 120)) * .46; oc.width = W * dpr; oc.height = H * dpr;
-    const k = Math.min(1, Math.sqrt(420000 / (W * H))); gc.width = Math.round(W * k * Math.min(dpr, 1.4)); gc.height = Math.round(H * k * Math.min(dpr, 1.4)); const f = Math.min(1, Math.sqrt(480000 / (gc.width * gc.height))); gc.width *= f; gc.height *= f; buf = new ImageData(gc.width, gc.height); change();
+    const k = Math.min(1, Math.sqrt(420000 / (W * H))); gc.width = Math.round(W * k * Math.min(dpr, 1.4)); gc.height = Math.round(H * k * Math.min(dpr, 1.4)); const f = Math.min(1, Math.sqrt(480000 / (gc.width * gc.height))); gc.width *= f; gc.height *= f; buf = new ImageData(gc.width, gc.height); shot = null; change();
   }
   const HC = World.regions[0], ground = p => { if (p[2] > .99) { const [x, z] = World.toChart(HC, p); if (Math.abs(x) < World.HALF - 60 && Math.abs(z) < World.HALF - 60) { const y = World.height(x, z, 0); World.found.dry = .35; return y; } } return World.land(p); };
-  function rows(from, to, real) {
-    const w = gc.width, h = gc.height, s = W / w, d = buf.data, step = real ? s / zoom * R : 0, last = new Float32Array(w); let have = false;
-    for (let j = real && from ? from - 1 : from; j < to; j++) {
-      const b = (mid - (j + .5) * s) / zoom; let left = 0;
+  const light = (d, k, a, b, c, r, g, u) => { const l = clamp(.42 + .5 * c + .22 * (b - a), .25, 1.04), rim = (1 - c) ** 3 * .55; d[k] = r * l + (120 - r * l) * rim; d[k + 1] = g * l + (185 - g * l) * rim; d[k + 2] = u * l + (230 - u * l) * rim; d[k + 3] = 255; };
+  const glow = (d, k, a, b) => { const g = Math.exp((1 - Math.sqrt(a * a + b * b)) * 26) * .75; d[k] = 7 + 90 * g; d[k + 1] = 18 + 150 * g; d[k + 2] = 27 + 200 * g; d[k + 3] = 255; };
+  function picture() { // the whole view from the stored picture
+    const w = gc.width, h = gc.height, s = W / w, d = buf.data;
+    for (let j = 0; j < h; j++) {
+      const b = (mid - (j + .5) * s) / zoom;
       for (let i = 0; i < w; i++) {
-        const a = ((i + .5) * s - W / 2) / zoom, q = 1 - a * a - b * b, k = (j * w + i) * 4;
-        if (q <= 0) { const m = Math.sqrt(a * a + b * b) - 1, g = Math.exp(-m * 26) * .75; d[k] = 7 + 90 * g; d[k + 1] = 18 + 150 * g; d[k + 2] = 27 + 200 * g; d[k + 3] = 255; continue; }
-        const c = Math.sqrt(q), x = E[0] * a + N[0] * b + C[0] * c, y = E[1] * a + N[1] * b + C[1] * c, z = E[2] * a + N[2] * b + C[2] * c; let r, g, u;
-        if (real) {
-          const p = [x, y, z], v = ground(p), sh = have && i ? clamp(1 + ((v < 0 ? 0 : v - Math.max(left, 0)) + (v < 0 ? 0 : v - Math.max(last[i], 0))) / step * .9 / Math.max(1, 60 / step), .6, 1.35) : 1; left = v; last[i] = v;
-          if (v < 0) { const e = Math.min(-v / 60, 1), ice = World.smooth(.955, .975, Math.abs(y) + World.f3(p, 20, 3) * .04); r = 34 - 22 * e; g = 132 - 66 * e; u = 146 - 54 * e; r += (226 - r) * ice; g += (236 - g) * ice; u += (242 - u) * ice; }
-          else { const t = World.tint(p, v, 0, World.found.dry, World.f3(p, 60, 3) * 1.3); r = t[0] * sh; g = t[1] * sh; u = t[2] * sh; }
-        } else {
-          const la = Math.asin(clamp(y, -1, 1)), lo = Math.atan2(x, z), fx = (lo / PI / 2 + .5) * PW - .5, fy = clamp((.5 - la / PI) * PH - .5, 0, PH - 1.001), x0 = Math.floor(fx), y0 = fy | 0, tx = fx - x0, ty = fy - y0, A = (y0 * PW + (x0 + PW) % PW) * 4, B = (y0 * PW + (x0 + 1 + PW) % PW) * 4, D = PW * 4, w0 = (1 - tx) * (1 - ty), w1 = tx * (1 - ty), w2 = (1 - tx) * ty, w3 = tx * ty;
-          r = pic[A] * w0 + pic[B] * w1 + pic[A + D] * w2 + pic[B + D] * w3; g = pic[A + 1] * w0 + pic[B + 1] * w1 + pic[A + D + 1] * w2 + pic[B + D + 1] * w3; u = pic[A + 2] * w0 + pic[B + 2] * w1 + pic[A + D + 2] * w2 + pic[B + D + 2] * w3;
-        }
-        const l = clamp(.42 + .5 * c + .22 * (b - a), .25, 1.04), rim = (1 - c) ** 3 * .55; d[k] = r * l + (120 - r * l) * rim; d[k + 1] = g * l + (185 - g * l) * rim; d[k + 2] = u * l + (230 - u * l) * rim; d[k + 3] = 255;
+        const a = ((i + .5) * s - W / 2) / zoom, q = 1 - a * a - b * b, k = (j * w + i) * 4; if (q <= 0) { glow(d, k, a, b); continue; }
+        const c = Math.sqrt(q), x = E[0] * a + N[0] * b + C[0] * c, y = E[1] * a + N[1] * b + C[1] * c, z = E[2] * a + N[2] * b + C[2] * c;
+        const la = Math.asin(clamp(y, -1, 1)), lo = Math.atan2(x, z), fx = (lo / PI / 2 + .5) * PW - .5, fy = clamp((.5 - la / PI) * PH - .5, 0, PH - 1.001), x0 = Math.floor(fx), y0 = fy | 0, tx = fx - x0, ty = fy - y0, A = (y0 * PW + (x0 + PW) % PW) * 4, B = (y0 * PW + (x0 + 1 + PW) % PW) * 4, D = PW * 4, w0 = (1 - tx) * (1 - ty), w1 = tx * (1 - ty), w2 = (1 - tx) * ty, w3 = tx * ty;
+        light(d, k, a, b, c, pic[A] * w0 + pic[B] * w1 + pic[A + D] * w2 + pic[B + D] * w3, pic[A + 1] * w0 + pic[B + 1] * w1 + pic[A + D + 1] * w2 + pic[B + D + 1] * w3, pic[A + 2] * w0 + pic[B + 2] * w1 + pic[A + D + 2] * w2 + pic[B + D + 2] * w3);
       }
-      have = true;
     }
+  }
+  // The same view from the real ground, one row at a time into a hidden copy: first every third point for a quick look, then every point.
+  // Hills are shaded over the same distance as in the stored picture, so the two match and nothing jumps when one replaces the other.
+  function start(step) { const w = Math.ceil(gc.width / step) + 1, h = Math.ceil(gc.height / step) + 1; next = { step, w, h, row: 0, d: new ImageData(w, h), last: new Float32Array(w), seen: false }; }
+  function row() {
+    const { w, step, last } = next, j = next.row++, s = W / gc.width * step, d = next.d.data, m = s / zoom * R, b = (mid - (j + .5) * s) / zoom, soft = 2.6 * Math.min(1, (m / 300) ** .35); let left = 0, had = false;
+    for (let i = 0; i < w; i++) {
+      const a = ((i + .5) * s - W / 2) / zoom, q = 1 - a * a - b * b, k = (j * w + i) * 4; if (q <= 0) { glow(d, k, a, b); had = false; last[i] = NaN; continue; }
+      const c = Math.sqrt(q), p = [E[0] * a + N[0] * b + C[0] * c, E[1] * a + N[1] * b + C[1] * c, E[2] * a + N[2] * b + C[2] * c], v = ground(p), dry = World.found.dry; let r, g, u;
+      const gx = had ? (v - left) / m : 0, gy = j && last[i] === last[i] ? (v - last[i]) / m : 0; left = v; last[i] = v; had = true;
+      if (v < 0) { const e = Math.min(-v / 60, 1), ice = World.smooth(.955, .975, Math.abs(p[1]) + World.f3(p, 20, 3) * .04); r = 34 - 22 * e; g = 132 - 66 * e; u = 146 - 54 * e; r += (226 - r) * ice; g += (236 - g) * ice; u += (242 - u) * ice; }
+      else { const t = World.tint(p, v, Math.min(Math.hypot(gx, gy), .6), dry, World.f3(p, 60, 3) * 1.3), sh = clamp(1 + (gx + gy) * soft, .58, 1.32); r = t[0] * sh; g = t[1] * sh; u = t[2] * sh; }
+      light(d, k, a, b, c, r, g, u);
+    }
+  }
+  function smooth() { // takes the speckle off
+    const { w, h } = next, d = next.d.data, t = new Uint8ClampedArray(d.length); t.set(d);
+    for (let j = 1; j < h - 1; j++) for (let k = (j * w + 1) * 4, e = (j * w + w - 1) * 4, D = w * 4; k < e; k++) d[k] = (t[k] * 4 + (t[k - 4] + t[k + 4] + t[k - D] + t[k + D]) * 2 + t[k - D - 4] + t[k - D + 4] + t[k + D - 4] + t[k + D + 4]) / 16;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(next.d, 0, 0); return c;
   }
 
   // ---------- on top: names, airfields, route, aircraft ----------
@@ -123,8 +135,14 @@ const Atlas = (() => {
   let beat = 0;
   function draw() { // once a frame
     if (!open) return; const now = performance.now();
-    if (dirty && pic) { dirty = 0; turn(); rows(0, gc.height, false); gc.getContext('2d').putImageData(buf, 0, 0); fine.row = 0; fine.from = now + 160; fine.on = zoom * PI * 2 / PW * (gc.width / W) > .9; top(); beat = now; }
-    else if (fine.on && now > fine.from) { const t0 = now; while (fine.row < gc.height && performance.now() - t0 < 12) { rows(fine.row, fine.row + 1, true); fine.row++; } gc.getContext('2d').putImageData(buf, 0, 0); if (fine.row >= gc.height) fine.on = false; }
+    const g = gc.getContext('2d');
+    if (dirty && pic) { dirty = 0; turn(); picture(); g.putImageData(buf, 0, 0); shot = null; fine.from = now + 140; fine.on = zoom * PI * 2 / PW * (gc.width / W) > 1.5; if (fine.on) start(3); top(); beat = now; }
+    else if (shot) { // melt the finished copy in
+      const u = Math.min(1, (now - mixT) / 260); g.globalAlpha = 1; if (shot.under) g.drawImage(shot.under, 0, 0); g.globalAlpha = u; g.imageSmoothingQuality = 'high'; g.drawImage(shot.c, 0, 0, shot.c.width * shot.step, shot.c.height * shot.step); g.globalAlpha = 1; if (u >= 1) { shot = null; if (!next) fine.on = false; }
+    } else if (fine.on && now > fine.from && next) {
+      const t0 = now; while (next.row < next.h && performance.now() - t0 < 20) row();
+      if (next.row >= next.h) { const under = document.createElement('canvas'); under.width = gc.width; under.height = gc.height; under.getContext('2d').drawImage(gc, 0, 0); shot = { c: smooth(), step: next.step, under }; mixT = performance.now(); if (next.step > 1) start(1); else next = null; }
+    }
     if (now - beat > 500 && pic) { beat = now; turn(); top(); words(); }
   }
   return { show, close, draw, tap, zoomBy, toScreen, get open() { return open; }, get busy() { return dirty || fine.on || !pic; } };
