@@ -3,7 +3,7 @@ const Atlas = (() => {
   const { R, clamp, fields } = World, $ = id => document.getElementById(id), PI = Math.PI;
   let box, gc, oc, img, open = false, opt, lat = 0, lon = 0, zoom = 300, W = 0, H = 0, mid = 0, dpr = 1, fit = 200, dirty = 0, note = '';
   const fine = { on: false }, el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  const names = []; for (const l of World.lands) if (l.name) names.push([l.name, l.p]); names.push(['Meridian Islands', World.regions[0].c]);
+  const names = []; for (const l of World.lands) if (l.name) names.push([l.name, l.p]); names.push(['Meridian Islands', World.regions[0].c]); const sights = World.sights.map(q => ({ ...q, sight: 1 }));
   const spots = fields.filter(f => !f.twin).map(f => ({ f, p: World.place(f) })), dist = d => d < 9950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 1000) + ' km';
   const TO = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'], way = h => TO[Math.round(h / PI * 4) % 8];
 
@@ -75,11 +75,12 @@ const Atlas = (() => {
     if (route.length && !opt.pick) { g.strokeStyle = '#ffd23e'; g.lineWidth = 3; g.setLineDash([9, 7]); let a = me?.p; for (const w of route) { if (a) line(g, a, w.p); a = w.p; } g.setLineDash([]); }
     for (const { f, p } of spots) { const s = toScreen(p); if (!s.on) continue; s.f = f; const ok = !opt.pick || opt.pick(f), L = f.len / R * zoom / 2; g.globalAlpha = ok ? 1 : .35;
       if (L > 7) for (const q of fields) if (q.c === f.c && Math.hypot(q.x - f.x, q.z - f.z) < 1500 && (q === f || q.twin)) { const ch = World.charts[q.c], a = toScreen(World.toGlobe(ch, q.x - q.dx * q.len / 2, q.z - q.dz * q.len / 2)), b = toScreen(World.toGlobe(ch, q.x + q.dx * q.len / 2, q.z + q.dz * q.len / 2)); g.strokeStyle = q.water ? '#ffb27a' : '#20262a'; g.lineWidth = Math.max(4, q.wid / R * zoom); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke(); }
-      if (L <= 7) { g.beginPath(); g.arc(s.x, s.y, f.big ? 6.5 : 5, 0, 7); g.fillStyle = f.water ? '#ffb27a' : f.big ? '#fff' : '#cfe3e8'; g.strokeStyle = '#0b2530'; g.lineWidth = 2; g.fill(); g.stroke(); } g.globalAlpha = 1; }
+      if (L <= 7) { g.beginPath(); g.arc(s.x, s.y, f.big ? 6.5 : 5, 0, 7); g.fillStyle = f.water ? '#ffb27a' : f.mil ? '#a9d66a' : f.big ? '#fff' : '#cfe3e8'; g.strokeStyle = '#0b2530'; g.lineWidth = 2; g.fill(); g.stroke(); } g.globalAlpha = 1; }
     route.forEach((w, i) => { const s = toScreen(w.p); if (s.on && !opt.pick) { pin(g, s.x, s.y, i + 1, '#ffd23e'); taken.push([s.x - 13, s.y - 34, s.x + 13, s.y]); } });
     for (const o of opt.others?.() || []) { const s = toScreen(o.p); if (s.on) { plane(g, s.x, s.y, o.a + tilt(o.p), '#2f7fd0', .75); text(g, o.n, s.x, s.y + 26, '600 14px ' + F, '#cfe6ff', true); } }
     if (me) { const s = toScreen(me.p); if (s.on) { plane(g, s.x, s.y, me.a + tilt(me.p), '#d9321f'); taken.push([s.x - 16, s.y - 16, s.x + 16, s.y + 16]); if (near < 5) text(g, 'You', s.x, s.y + 32, '700 15px ' + F, '#fff', true); } }
     for (const { f, p } of [...spots].sort((a, b) => !!b.f.big - !!a.f.big)) { const s = toScreen(p); if (s.on && s.z > .25 && (f.big || near > (f.c ? 1.3 : 6))) { g.globalAlpha = !opt.pick || opt.pick(f) ? 1 : .4; text(g, f.name, s.x, s.y - 12, `600 ${f.big ? 15 : 14}px ` + F, '#fff'); g.globalAlpha = 1; } }
+    if (near > 1.25) for (const q of sights) { const s = toScreen(q.p); if (!s.on || s.z < .3 || opt.pick) continue; if (q.canyon) { g.fillStyle = '#ff9d5c'; g.strokeStyle = '#0b2530'; g.lineWidth = 2; g.beginPath(); g.moveTo(s.x, s.y - 7); g.lineTo(s.x + 7, s.y); g.lineTo(s.x, s.y + 7); g.lineTo(s.x - 7, s.y); g.closePath(); g.fill(); g.stroke(); } if (near > (q.canyon ? 1.8 : 1.25)) text(g, q.n, s.x, s.y + (q.canyon ? 24 : 5), '600 14px ' + F, q.canyon ? '#ffc79c' : '#e8eef0'); }
     if (near < 6) for (const [n, p] of names) { const s = toScreen(p); if (s.on && s.z > .35) text(g, n, s.x, s.y + 6, '700 19px ' + F, '#ffe9b8'); }
     if (aim) for (const [c, l] of [['#06161dcc', 6], ['#ffd98a', 2.5]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(W / 2 + x * 7, mid + y * 7); g.lineTo(W / 2 + x * 22, mid + y * 22); } g.stroke(); }
     // Scale bar
@@ -101,12 +102,12 @@ const Atlas = (() => {
   }
   function edited() { opt.changed?.(); words(); dirty = Math.max(dirty, 1); top(); }
   function tap(x, y) {
-    const hit = (list, r) => list.map(q => { const s = toScreen(q.p), up = q.w ? 16 : 0; return { q, d: s.on ? Math.hypot(s.x - x, s.y - up - y) : 1e9 }; }).filter(h => h.d < r).sort((a, b) => a.d - b.d)[0]?.q, f = hit(spots, 26);
+    const hit = (list, r) => list.map(q => { const s = toScreen(q.p), up = q.w ? 16 : 0; return { q, d: s.on ? Math.hypot(s.x - x, s.y - up - y) : 1e9 }; }).filter(h => h.d < r).sort((a, b) => a.d - b.d)[0]?.q, f = hit(opt.pick ? spots : [...spots, ...sights.filter(q => q.canyon)], 26);
     if (opt.pick) { if (!f) return; if (!opt.pick(f.f)) { note = opt.why(f.f); return words(); } return opt.chosen(f.f); }
     const w = hit(opt.route.map(w => ({ p: w.p, w })), 22); if (w) { opt.route.splice(opt.route.indexOf(w.w), 1); return edited(); }
     if (opt.route.length >= 20) { $('aTip').textContent = '20 waypoints is the most. Remove one first.'; return; }
     const p = f ? f.p : toGlobe(x, y); if (!p) return; let n = 1; while (opt.route.some(r => r.n === 'Waypoint ' + n)) n++;
-    opt.route.push({ p: p.map(v => Math.round(v * 1e7) / 1e7), n: f ? f.f.name : 'Waypoint ' + n }); edited(); $('aList').lastChild?.scrollIntoView({ block: 'nearest', inline: 'end' });
+    opt.route.push({ p: p.map(v => Math.round(v * 1e7) / 1e7), n: f ? f.sight ? f.n : f.f.name : 'Waypoint ' + n }); edited(); $('aList').lastChild?.scrollIntoView({ block: 'nearest', inline: 'end' });
   }
 
   // ---------- fingers, mouse and wheel ----------

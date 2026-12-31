@@ -4,7 +4,9 @@ A 3D flight simulator that runs in a web browser, on computers and phones.
 
 Play it at https://siren-scanner.github.io/island-flight-sim/
 
-Nine aircraft (trainer, stunt biplane, two seaplanes, island airliner, two jumbo jets, F-22 Raptor, SR-71 Blackbird) and a round planet, 400 km across, with continents, island chains, polar ice and 19 airfields. An 18-mission campaign that starts in the trainer and earns the other aircraft, an autopilot, free flight with waypoints, a ring course, landing practice, takeoff and landing circuits, and a dogfight against the computer at four difficulties. Tap the small map (or press N) for the globe. On planes with folding wheels, the Gear button (or G) raises and lowers them.
+Nine aircraft (trainer, stunt biplane, two seaplanes, island airliner, two jumbo jets, F-22 Raptor, SR-71 Blackbird) and a round planet, 400 km across, with continents, island chains, polar ice and 24 airfields, five of them military bases, mountain ranges and five canyons to fly through. An 18-mission campaign that starts in the trainer and earns the other aircraft, an autopilot, free flight with waypoints, a ring course, timed canyon runs, landing practice, takeoff and landing circuits, and a dogfight against the computer at four difficulties. Tap the small map (or press N) for the globe. On planes with folding wheels, the Gear button (or G) raises and lowers them.
+
+Every aircraft has a full cockpit with a head-up display (switch it off on the first screen, or press U).
 
 Game controllers and flight sticks work on phones and computers, in the menus too. Connect one, press a button on it, and open Controller on the first screen to see or change the buttons.
 

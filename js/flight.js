@@ -52,9 +52,11 @@ const Flight = (() => {
   }
   // The steepest climb that still levels off at the aircraft's ceiling
   const headroom = (s, V) => clamp((Hangar[s.craft].ceil - s.p[1]) / (Math.max(V, 25) * 14), -.05, 9);
+  // The faster the jet, the more one touch of the stick would do. Above 300 m/s ask for less, so it feels the same at Mach 3 as at 400 knots
+  const calmer = (K, V) => K.mach ? clamp(300 / Math.max(V, 1), .33, 1) : 1;
   const YAWBANK = .1; // with assistance, rudder also leans the wings a little so the turn carries on
   function computer(s, inp, dt, env, K, { sky, V, Ve, Vd, Q, push, al, be, pr, qr, rr }) { // sky: which way is up, as the aircraft sees it
-    const { hand, M, S, lift, top } = K, U = Math.max(V, 25);
+    const { hand, M, S, lift, top } = K, U = Math.max(V, 25), calm = calmer(K, V);
     // Bank of the flight path, not of the nose: with the nose 30 degrees high the two differ a lot, and steering by the nose spirals upwards
     const mu = Math.atan2(-sky[0], sky[1] * Math.cos(al) - sky[2] * Math.sin(al)), cb = Math.cos(mu), sb = Math.sin(mu);
     const fl = s.flapPos / 3 * lift[2], bend = Math.tanh((lift[0] + lift[1] * al + fl) / top), slope = Math.max(Q, 60) * S * lift[1] * Math.max(1 - bend * bend, .3) / M / U; // how fast the path bends per radian of angle
@@ -63,13 +65,13 @@ const Flight = (() => {
     const share = 9 * G * M / (Math.max(Q, 60) * S * top), most = Math.min(env.assist ? hand.al : .58 + .37 * inp.brake, share < .98 ? (Math.atanh(share) * top - lift[0] - fl) / lift[1] : 9);
     let p, q;
     if (env.assist) {
-      const path = Math.asin(clamp(s.v[1] / Vd, -1, 1)); p = clamp(2.4 * (inp.x * hand.bank + inp.r * YAWBANK - mu), -hand.p, hand.p);
+      const path = Math.asin(clamp(s.v[1] / Vd, -1, 1)); p = clamp(2.4 * (inp.x * hand.bank + inp.r * YAWBANK - mu), -hand.p * calm, hand.p * calm);
       if (Ve < hand.slow && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12);
       settle(s, path, V, dt); let rate; const turn = G * Math.tan(clamp(mu, -1.35, 1.35)) / U * sb * Math.cos(path);
-      if (Math.abs(inp.y) > .04) { const steepest = hand.up * (.3 + .7 * Math.max(cb, 0) ** .5), room = clamp(((inp.y > 0 ? steepest : .55) - path * Math.sign(inp.y)) / .35, 0, inp.y > 0 ? clamp((headroom(s, V) - path) / .15, 0, 1) : 1); /* banked, a pull tightens the turn instead of spiralling up */ rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; if (inp.y > 0) rate = Math.min(rate, headroom(s, V) - path); s.hold = path + rate * .25 * Math.max(cb, 0); }
+      if (Math.abs(inp.y) > .04) { const steepest = hand.up * (.3 + .7 * Math.max(cb, 0) ** .5), room = clamp(((inp.y > 0 ? steepest : .55) - path * Math.sign(inp.y)) / .35, 0, inp.y > 0 ? clamp((headroom(s, V) - path) / .15, 0, 1) : 1); /* banked, a pull tightens the turn instead of spiralling up */ rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * calm * room; if (inp.y > 0) rate = Math.min(rate, headroom(s, V) - path); s.hold = path + rate * .25 * Math.max(cb, 0); }
       else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q) / Math.max(cb, .35);
       q = hold + clamp(2.6 * (turn + rate - hold) / slope, -1.1, 1.1); // aims the flight path, not just the nose, so it holds as the speed falls
-    } else { p = inp.x * 3.6 * clamp(V / 120, .35, 1); q = inp.y * (inp.y > 0 ? .95 : .5); }
+    } else { p = inp.x * 3.6 * clamp(V / 120, .35, 1) * calm; q = inp.y * (inp.y > 0 ? .95 : .5) * calm; }
     q = clamp(q, hold + 3 * (-.25 - al), hold + 3 * (most - al));
     p *= clamp(1.15 - Math.abs(al), .35, 1); // roll gently with the nose high
     const y = clamp(pr * Math.tan(clamp(al, -.9, .9)) + G * -sky[0] / (U * Math.cos(clamp(al, -.9, .9))) + 3 * be + inp.r * (env.assist ? .42 : .6), -1.4, 1.4);
@@ -122,13 +124,13 @@ const Flight = (() => {
         s.line = vg > 8 ? Math.atan2(v[0], -v[2]) : s.hdg;
         const path = Math.asin(clamp(v[1] / Vd, -1, 1)); // hands off, hold the flight path
         const wantBank = (inp.x * hand.bank + inp.r * YAWBANK) * clamp(1 - (al - hand.al) * 6, .4, 1); // too slow to hold this turn: ease it off
-        const wantP = clamp(2.4 * (wantBank - s.bank), -hand.p, hand.p);
+        const calm = calmer(K, V), wantP = clamp(2.4 * (wantBank - s.bank), -hand.p * calm, hand.p * calm);
         a = rollFor(wantP);
         if (Ve < hand.slow * (1 - fl * .1) && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12); // ease the nose down before the speed runs out
         settle(s, path, V, dt); let rate;
         if (Math.abs(inp.y) > .04) {
           const room = clamp(((inp.y > 0 ? hand.up : .55) - s.pitch * Math.sign(inp.y)) / .15, 0, inp.y > 0 ? clamp((headroom(s, V) - path) / .15, 0, 1) : 1);
-          rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * room; if (inp.y > 0) rate = Math.min(rate, headroom(s, V) - path); s.hold = path + rate * .25;
+          rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * calm * room; if (inp.y > 0) rate = Math.min(rate, headroom(s, V) - path); s.hold = path + rate * .25;
         } else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q);
         const cb = Math.cos(s.bank), wantQ = (rate + rr * Math.sin(s.bank)) / (Math.abs(cb) < .3 ? .3 * Math.sign(cb || 1) : cb);
         // Never ask for more than the wing has left: qHold is the pitch rate that keeps the present angle
@@ -139,12 +141,10 @@ const Flight = (() => {
         if (al > hand.al) { e -= (K.sched ? ge_ * 2 : 1) * ((al - hand.al) * 5 + Math.max(0, qr) * 1.5); s.bias = Math.min(s.bias, .55); }
         r = gr * (2.2 * (be + inp.r * .17) - .3 * (rr - G / Vd * Math.sin(s.bank))); // the pedals ask for a sideslip: the nose swings that far, then the path follows it round
       }
-    } else if (K.fbw && !s.ground) { // the stick asks for roll and pitch rates, and the aircraft holds what you leave it with
-      a = rollFor(inp.x * 3.4 * clamp(V / 120, .3, 1));
-      const err = inp.y * (inp.y > 0 ? Math.min(.75, 9 * G / Vd) : Math.min(.5, 3 * G / Vd)) - qr;
-      s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.9, .9); e = trimE + s.bias + err * 1.6 * ge_;
-      if (al > .95) e -= ge_ * 12 * (al - .95 + Math.max(0, qr) * .4); // the computer lets the nose go past 50 degrees
-      r += gr * (2.2 * be - .3 * rr);
+    } else if (K.damper && !s.ground) { // Direct handling with a damper: the stick asks for roll and pitch rates, and the aircraft holds what you leave it with
+      const calm = calmer(K, V), high = inp.y > 0 ? (K.gmax - 1) * G / Vd : 1.3 * G / Vd; a = rollFor(inp.x * K.damper * calm * clamp(V / 120, .4, 1));
+      const carry = (Q * S * (K.lift[0] + K.lift[1] * al) / M - G * up[1]) / Vd, want = clamp(inp.y * Math.min(.4, high), carry + 3 * (-.12 - al), carry + 3 * (hand.al + .06 - al)), err = want - qr;
+      s.bias = clamp(s.bias + err * dt * 2.2 * ge_, -.9, .9); e = trimE + s.bias + err * 1.6 * ge_; r = r * .4 + gr * (2.2 * be - .3 * (rr - G / Vd * Math.sin(s.bank)));
     } else {
       if (!s.ground) r *= .4; a = inp.x;
       // The trim wheel looks after itself: it balances the aircraft for level flight at the present speed, so the nose neither climbs nor drops with the stick centred

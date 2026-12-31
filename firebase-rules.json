@@ -53,7 +53,7 @@
         "at": { ".validate": "newData.val() === now" },
         "s": {
           "$event": {
-            ".validate": "$event.matches(/^(rings|land|circuit|dog)-[a-z0-9]{1,12}$/) && newData.hasChildren(['0', '1'])",
+            ".validate": "$event.matches(/^(rings|land|circuit|dog|rift|redgorge|thunder|icefjord|emerald)-[a-z0-9]{1,12}$/) && newData.hasChildren(['0', '1'])",
             "0": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7200" },
             "1": { ".validate": "newData.isString() && newData.val().length <= 12" },
             "$other": { ".validate": false }

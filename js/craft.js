@@ -7,6 +7,7 @@
 //  hand: what assisted handling allows. vr lift-off, vref landing, cruise and vGear in m/s. dial: speed scale in knots
 //  ceil: service ceiling in metres. thin: how fast the engines fade as the air thins, set so that at the ceiling full power climbs just 100 feet a minute (the F-22 and SR-71 keep more, or the climb would take half an hour). mach: top Mach number
 //  gmax: the hardest pull the airframe allows in Direct handling
+//  damper: in Direct handling a computer steadies it, as the real one had; the number is its quickest roll in radians per second
 //  loops: with Direct handling a full pull at speed stops short of the stall
 //  run: the shortest runway it can use, in metres
 //  floats: where the hull or floats meet the water, wl: height of the centre of mass when afloat, both for seaplanes
@@ -106,7 +107,7 @@ const Craft = (() => {
     },
     sr71: {
       name: 'SR-71 Blackbird', about: 'SR-71 Blackbird: the fastest jet ever to serve. Climb above 70,000 feet with the afterburners lit (throttle above 90) and it cruises at Mach 3. It turns very wide and needs a long runway.',
-      ceil: 25908, thin: .4, mach: 3.35, ram: .8, gmax: 3.5, limit: 300, M: 52000, S: 167, B: 16.9, C: 11, I: [2.9e6, 3.3e6, 530000], aS: .42, h: 2.7, base: 11.5, side: .5, sched: 1, jet: 1, run: 2600,
+      ceil: 25908, thin: .4, mach: 3.35, ram: .8, gmax: 3.5, damper: 1.2, limit: 300, M: 52000, S: 167, B: 16.9, C: 11, I: [2.9e6, 3.3e6, 530000], aS: .42, h: 2.7, base: 11.5, side: .5, sched: 1, jet: 1, run: 2600,
       lift: [.02, 3.3, 0], drag: [.012, .19, 0, .022, .06], wave: .014,
       push: (r, V) => r < .9 ? 200000 * Math.pow(r / .9, 1.8) : 200000 + 285000 * (r - .9) / .1, taxi: 60000, spool: 1.1, stop: 4.5, takeoffFlap: 0,
       pitch: [.012, .35, 7, .3], roll: [.3, .045], yaw: [.1, .28, .05],

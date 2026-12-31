@@ -93,6 +93,10 @@ const Scene3 = (() => {
         float edge=smoothstep(5.,2.5,min(cell.x*.5-q.x,cell.y*.5-q.y));
         crop=mix(crop,vec3(.07,.13,.05),edge*.8);
         diffuseColor.rgb=mix(diffuseColor.rgb,crop,smoothstep(.35,.6,vFarm)*.85);
+        // Bare rock shows its layers: strongest in the red and yellow stone of dry places
+        float up=abs(normalize(cross(dFdx(vWP),dFdy(vWP))).y),bare=smoothstep(.86,.62,up),dryR=smoothstep(1.5,2.1,diffuseColor.r/max(diffuseColor.b,.02))*smoothstep(1.02,1.25,diffuseColor.r/max(diffuseColor.g,.02));
+        float lay=vWP.y*.034+vn(vG*.003)*1.4,band=vn(vec2(lay,3.5))*.7+vn(vec2(lay*3.7,9.5))*.3;
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.5,.42,.4),vec3(1.5,1.38,1.25),smoothstep(.25,.75,band)),bare*(.3+.7*dryR)*(1.-smoothstep(6000.,16000.,dst)*.6));
         float g=vn(vG*.02)*.6+vn(vG*.11)*.4;
         float f1=vn(vG*.9)*.6+vn(vG*3.1)*.4;
         diffuseColor.rgb*=.8+.4*g; diffuseColor.rgb*=mix(1.,.72+.56*f1,1.-smoothstep(60.,420.,dst));`;
@@ -371,6 +375,57 @@ const Scene3 = (() => {
     const turbo = Models.make('airliner').body; for (const t of small) { const o = turbo.clone(); o.applyMatrix4(t); root.add(o); }
   }
 
+  // A military base south of its runway: flight line, hardened shelters, hangars, tower, radar, bunkers, missiles, fuel, barracks and a fence with watchtowers
+  function flock(id, places) { // many of one aircraft, drawn together
+    const src = Models.make(id).body; src.updateMatrixWorld(true); src.traverse(m => {
+      if (!m.isMesh || m.material.isShaderMaterial) return; for (let q = m; q; q = q.parent) if (!q.visible) return;
+      const o = new THREE.InstancedMesh(m.geometry, m.material, places.length); places.forEach((t, i) => o.setMatrixAt(i, t.clone().multiply(m.matrixWorld))); o.castShadow = true; o.computeBoundingSphere(); root.add(o);
+    });
+  }
+  function base(f, { obstacles, blocks, turning, chart }) {
+    const E = f.elev, X = f.x, Z = f.z, m = lam({ vertexColors: true, flatShading: true }), parts = [], cyl = (r, R2, h, x, y, z, n = 14) => new THREE.CylinderGeometry(r, R2, h, n).translate(x, y + h / 2, z);
+    const pave = (x, z, w, l, col, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), flatMat({ color: col }, y)); o.position.set(X + x, E + y, Z + z); o.receiveShadow = true; root.add(o); };
+    const solid = (x, z, w, l, h) => blocks.push([X + x - w / 2, X + x + w / 2, Z + z - l / 2, Z + z + l / 2, E + h]);
+    const put = (w, h, l, x, y, z, col, hard) => { parts.push([box(w, h, l, x, y + h / 2, z), col]); if (hard !== 0) solid(x, z, w, l, y + h); }, round = (x, z, r, h) => obstacles.push([X + x, Z + z, r, E + h]);
+    const TAR = '#55585b', CON = '#9a9d98', YEL = '#e3b72c', dry = World.land(World.toGlobe(regions[chart], X, Z)) && World.found.dry > .55, GRN = dry ? '#a8936a' : '#5f6b4c', ROOF = dry ? '#8a7650' : '#454f3a', WALL = dry ? '#cdbb94' : '#a9ad9c', EARTH = dry ? '#b8955e' : '#66803f', DK = '#2b3134';
+    // Taxiways and hard standing
+    pave(0, 170, 3000, 26, TAR, .045); for (const x of [-1487, -750, 0, 750, 1487]) { pave(x, 90, 26, 150, TAR, .04); pave(x, 80, .7, 120, YEL, .07); pave(x, 52, 26, 1.4, YEL, .07); } pave(0, 170, 3000, .7, YEL, .07);
+    pave(0, 300, 760, 230, CON, .03); pave(-960, 390, 920, 26, TAR, .045); pave(-560, 280, 26, 220, TAR, .042); pave(-1380, 280, 26, 220, TAR, .042); pave(-440, 390, 150, 26, TAR, .043); pave(700, 390, 640, 14, TAR, .043); pave(0, 700, 1300, 12, TAR, .045); pave(480, 545, 12, 310, TAR, .044); pave(-480, 550, 12, 300, TAR, .044); pave(0, 610, 120, 90, CON, .03);
+    for (let x = -1480; x <= 1480; x += 80) for (const e of [-15, 15]) lamps.push([X + x, E + .5, Z + 170 + e, '#4a7dff']);
+    // Three big hangars behind the flight line
+    for (const [i, x] of [-240, -70, 100].entries()) { parts.push([new THREE.CylinderGeometry(62, 62, 92, 20, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, .5).rotateX(-Math.PI / 2).translate(x, 3, 480), GRN]); solid(x, 480, 122, 92, 30); put(96, 19, .8, x, 0, 433.5, DK, 0); for (let k = -3; k <= 3; k++) put(1, 19, 1, x + k * 15, 0, 433, ROOF, 0); parts.push([box(12, 6, .6, x, 25, 433.4), '#e9ece6']); lamps.push([X + x, E + 27, Z + 431, '#ffd9a0', 1.4]); }
+    // Tower
+    put(26, 8, 26, 300, 0, 450, WALL); parts.push([box(9, 30, 9, 300, 15, 450), WALL], [cyl(8.5, 6, 3, 300, 29, 450, 8), DK], [cyl(9, 8.4, 5, 300, 32, 450, 8), '#1b3038'], [cyl(9.6, 9.6, 1, 300, 37, 450, 8), ROOF], [cyl(.2, .2, 9, 300, 38, 450, 6), DK]); round(300, 450, 8, 39); lamps.push([X + 300, E + 48, Z + 450, '#ff3b30', 2]);
+    // Hardened shelters: thick arches covered with earth, in two rows that face each other across a taxiway
+    const nests = []; for (let i = 0; i < 7; i++) for (const s of [-1, 1]) { const x = -1360 + i * 118, z = 390 + s * 72; if (s < 0 && Math.abs(x + 1380) < 45 || s < 0 && Math.abs(x + 560) < 45) continue; pave(x, 390 + s * 28, 20, 34, CON, .035);
+      parts.push([new THREE.CylinderGeometry(17, 17, 46, 14, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, .72).rotateX(-Math.PI / 2).translate(x, 0, z + s * 2), EARTH], [new THREE.CylinderGeometry(14.5, 14.5, 3, 14, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, .72).rotateX(-Math.PI / 2).translate(x, 0, z - s * 21.8), CON]); put(20, 7.4, .6, x, 0, z - s * 23.6, DK, 0); solid(x, z, 34, 46, 12); nests.push([x, s]); }
+    // Bunkers, blast walls and fuel to the east
+    for (let i = 0; i < 6; i++) for (const s of [0, 1]) { const x = 640 + i * 62, z = 300 + s * 170; parts.push([new THREE.SphereGeometry(20, 14, 6, 0, 6.283, 0, 1.571).scale(1, .42, .85).translate(x, 0, z), EARTH]); put(15, 5.4, 8, x, 0, z + (s ? -16 : 16), CON, 0); put(6, 4, .5, x, 0, z + (s ? -20.2 : 20.2), DK, 0); round(x, z, 18, 8.4); }
+    for (let i = 0; i < 4; i++) { const x = 660 + i * 44; parts.push([cyl(15, 15, 12, x, 0, 590, 20), '#c9ccc4'], [cyl(2, 15.4, 2.2, x, 12, 590, 20), ROOF]); round(x, 590, 15, 14); } put(190, 2.2, 1.4, 726, 0, 563, CON, 0); put(190, 2.2, 1.4, 726, 0, 617, CON, 0);
+    // Radar: a white dome on a tower and a long-range dish that turns
+    parts.push([cyl(9, 11, 16, 1130, 0, 330, 8), WALL], [new THREE.IcosahedronGeometry(15, 2).translate(1130, 27, 330), '#f0f1ec'], [cyl(6, 8, 9, 1240, 0, 480, 8), WALL]); round(1130, 330, 15, 42); round(1240, 480, 10, 24); lamps.push([X + 1130, E + 43, Z + 330, '#ff3b30', 2]);
+    const dish = new THREE.Mesh(merge([[box(24, 9, 1, 0, 7, 0), '#7f8a7c'], [box(25, .6, 1.6, 0, 11.6, .4), DK], [box(25, .6, 1.6, 0, 2.4, .4), DK], [box(1.2, 1.2, 9, 0, 3, 4.5), DK], [box(3, 2.4, 2, 0, 4, 9), '#7f8a7c'], [cyl(2, 2, 4, 0, 0, 0), DK]]), m); dish.position.set(X + 1240, E + 9, Z + 480); dish.castShadow = true; dish.userData.rate = -1.1; root.add(dish); turning.push(dish);
+    // Missile batteries: launchers on lorries behind banks of earth
+    for (const [x, z] of [[1000, 760], [1240, 760], [-1240, 760], [-1000, 760]]) { for (const s of [-1, 1]) { put(46, 3.4, 5, x, 0, z + s * 21, EARTH, 0); put(5, 3.4, 46, x + s * 23, 0, z, EARTH, 0); } put(3.4, 2, 12, x, 1, z, GRN, 0); put(3.2, 2.8, 3, x, 1, z + 7.6, GRN, 0); for (const u of [-1, 1]) for (const v of [-4, -1, 5]) put(.6, 1.3, 1.3, x + u * 1.7, 0, z + v, DK, 0); for (const u of [-1, 1]) for (const v of [0, 1]) parts.push([box(1.4, 1.4, 9, 0, 0, 0).rotateX(.75).translate(x + u * .8, 6.2 + v * 1.1, z - 1.5 + v * 1.1), ROOF]); solid(x, z, 6, 14, 9); }
+    // Barracks, headquarters and a parade ground with its flag, then a car park of lorries
+    for (let i = 0; i < 5; i++) for (const s of [0, 1]) { const x = 130 + i * 62, z = 760 + s * 62; put(44, 8, 16, x, 0, z, WALL); put(46, 1, 18, x, 8, z, ROOF, 0); put(40, 1.4, 16.3, x, 2, z, DK, 0); put(40, 1.4, 16.3, x, 5.4, z, DK, 0); }
+    put(90, 12, 24, 0, 0, 780, WALL); put(26, 17, 28, 0, 0, 780, WALL); put(92, 1, 26, 0, 12, 780, ROOF, 0); put(28, 1, 30, 0, 17, 780, ROOF, 0); for (const y of [2, 6]) put(84, 1.8, 24.3, 0, y, 780, DK, 0); parts.push([cyl(.15, .2, 18, 0, 0, 640, 8), '#e9ece6'], [box(6, 3.6, .12, 3.1, 16, 640), '#c9372c'], [box(6, 1.2, .14, 3.1, 16, 640), '#f4f1e8']);
+    parts.push(...[0, 1, 2, 3].map(i => [cyl(.5, .5, 24, 480 + (i % 2 ? 6 : -6), 0, 800 + (i > 1 ? 6 : -6), 6), DK]), [cyl(9, 9, 9, 480, 24, 800, 16), '#c9ccc4'], [cyl(1, 9.4, 3, 480, 33, 800, 16), ROOF]); round(480, 800, 10, 36);
+    pave(-300, 780, 260, 90, CON, .03); const trucks = []; for (let r = 0; r < 3; r++) for (let i = 0; i < 16; i++) if ((i * 7 + r * 5) % 9) trucks.push([M4(X - 412 + i * 15, E, Z + 752 + r * 27, r & 1 ? Math.PI : 0)]); trucks.push([M4(X - 330, E, Z + 395, 1.2)], [M4(X + 250, E, Z + 396, -1.4)], [M4(X + 60, E, Z + 262, .3)]);
+    // The fence, with a watchtower every so often, and floodlights
+    const W2 = 1660, low = 930, posts = [], P = [[-W2, 120], [-W2, low], [W2, low], [W2, 120]]; for (let k = 0; k < 3; k++) { const [a, b] = P[k], [c, d] = P[k + 1], L = Math.hypot(c - a, d - b), n = Math.round(L / 30); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; posts.push([M4(X + x, Math.max(World.height(X + x, Z + z, chart), 0), Z + z, k === 1 ? 0 : Math.PI / 2)]); } }
+    instances(merge([...[0, 1, 2, 3].map(i => [box(30, .08, .08, 0, .5 + i * .7, 0), '#8f979a']), [box(.16, 3.2, .16, -15, 1.6, 0), '#7a8286'], [box(.16, 3.2, .16, 0, 1.6, 0), '#7a8286'], [box(30, .3, .3, 0, 2.95, 0), '#a8b0b2']]), m, posts, false);
+    for (const [x, z] of [[-W2 + 14, 140], [-W2 + 14, low - 14], [-560, low - 14], [560, low - 14], [W2 - 14, low - 14], [W2 - 14, 140]]) { const y = Math.max(World.height(X + x, Z + z, chart), 0) - E; for (const u of [-2, 2]) for (const v of [-2, 2]) parts.push([box(.4, 10, .4, x + u, y + 5, z + v), DK]); put(6, 3.4, 6, x, y + 10, z, WALL, 0); put(5.6, 1.2, 6.2, x, y + 11.8, z, '#1b3038', 0); put(7.4, .6, 7.4, x, y + 13.4, z, ROOF, 0); round(x, z, 4, y + 14); lamps.push([X + x, E + y + 14.6, Z + z, '#ffe9bf', 1.5]); }
+    for (const x of [-360, -120, 120, 360]) { parts.push([cyl(.25, .4, 24, x, 0, 422, 6), DK], [box(7, 1.6, .8, x, 24, 422), '#e9ece6']); round(x, 422, 1.5, 25); for (const u of [-2, 2]) lamps.push([X + x + u, E + 24.5, Z + 421, '#fff2d0', 1.5]); }
+    // On the flight line: fighters in a row, two heavy transports and a spy plane
+    const at = (id, x, z, turn) => { const o = Craft[id]; return M4(X + x, E + o.h, Z + z, turn); }, fighters = []; for (let i = 0; i < 6; i++) { fighters.push(at('f22', -330 + i * 27, 262, .5)); round(-330 + i * 27, 262, 7, 4); } for (const [x, s] of nests.filter((_, i) => i % 5 === 1)) { fighters.push(at('f22', x, 390 + s * 30, s > 0 ? 0 : Math.PI)); round(x, 390 + s * 30, 7, 4); }
+    flock('f22', fighters); flock('sr71', [at('sr71', 330, 300, .35)]); solid(330, 300, 18, 32, 5);
+    const hull = new THREE.LatheGeometry([[0, -25], [1.3, -24.4], [2.6, -22], [3.2, -18], [3.3, 6], [2.5, 16], [1.2, 25], [0, 27]].map(p => new THREE.Vector2(...p)), 18).rotateX(Math.PI / 2).translate(0, 4.8, 0), flat = (pts, d) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2), GR = '#8b9499', GD = '#6f787d';
+    instances(merge([[hull, GR], [flat([[0, -9], [26, 4], [26, 6.6], [0, 1]], .9).rotateX(Math.PI / 2).translate(0, 8.3, 0), GD], [flat([[0, -9], [-26, 4], [-26, 6.6], [0, 1]], .9).rotateX(Math.PI / 2).translate(0, 8.3, 0), GD], [flat([[14, 5], [22, 15], [26.5, 15], [25, 5]], .7).rotateY(-Math.PI / 2), GD], [flat([[0, 21], [10, 25.5], [10, 28], [0, 26.5], [-10, 28], [-10, 25.5]], .4).rotateX(Math.PI / 2).translate(0, 15.2, 0), GD], ...[-15, -8, 8, 15].map(x => [new THREE.CylinderGeometry(1.35, 1.1, 5, 14).rotateX(-Math.PI / 2).translate(x, 6.4, -7 + Math.abs(x) * .5), GR]), [box(5.4, 1, .8, 0, 6.6, -21.9), '#14262e'], ...[-2.6, 2.6].map(x => [box(1.4, 1.8, 7, x, .9, 0), DK]), [box(1, 1.8, 1.4, 0, .9, -18), DK]]), m, [30, 130].map(x => [M4(X + x, E, Z + 310, .25)])); for (const x of [30, 130]) solid(x, 310, 48, 46, 9);
+    for (const [mat, lit] of [[glowMat, true], [m, false]]) instances(merge(parts.filter(q => (q[1] === WALL) === lit)), mat, [[M4(X, E, Z)]]);
+    instances(merge([[box(2.4, 2.2, 2, 0, 1.8, -2.6), GRN], [box(2.2, .8, .1, 0, 2.3, -3.62), '#14262e'], [box(2.5, 2.3, 4.6, 0, 2.1, .9), ROOF], ...[-2.4, .4, 2].map(z => [box(2.6, 1, 1, 0, .5, z), DK])]), m, trucks);
+  }
+
   // Everything at one region's airfields, on its own chart
   function airfields(g) {
     const { obstacles, chart } = g, fields = World.fields.filter(f => f.c === chart), height = (x, z) => World.height(x, z, chart); lamps = []; papis = []; socks = [];
@@ -381,12 +436,12 @@ const Scene3 = (() => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), mat), [x, z] = at(al, ac);
       m.position.set(x, f.elev + y, z); m.rotation.y = ry; m.receiveShadow = true; root.add(m);
     };
-    slab(0, 0, f.wid + 26, f.len + 60, flatMat({ color: '#7c9a4a' }, .02), .02);
+    slab(0, 0, f.wid + 26, f.len + 60, flatMat({ color: g.chart && World.land(World.toGlobe(g, f.x, f.z)) && World.found.dry > .7 ? '#c2a067' : '#7c9a4a' }, .02), .02);
     const tar = flatMat({ color: '#63666a' });
-    if (!f.big) { slab(-f.len * .12, 78, 62, 190, tar, .04); slab(-f.len * .12, 33, 40, 14, tar, .04); }
+    if (!f.big && !f.mil) { slab(-f.len * .12, 78, 62, 190, tar, .04); slab(-f.len * .12, 33, 40, 14, tar, .04); }
     slab(0, 0, f.wid, f.len, flatMat({ map: runwayTexture(f) }, .06), .06);
 
-    if (!f.big) {
+    if (!f.big && !f.mil) {
     const hangar = merge([[new THREE.CylinderGeometry(12, 12, 26, 14, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(0, 0, 0), '#b9c0c2'], [box(18, 8, .4, 0, 4, 13), '#c9372c'], [box(18, 8, .4, 0, 4, -13), '#47545b']]);
     const hs = [];
     for (const [i, al] of [-75, -38].entries()) { const [x, z] = at(-f.len * .12 + al, 132); hs.push([M4(x, height(x, z) - .4, z, ry - Math.PI / 2)]); obstacles.push([x, z, 12, height(x, z) + 11]); }
@@ -407,7 +462,7 @@ const Scene3 = (() => {
     for (let i = 0; i < 4; i++) { const [x, z] = at(-f.len / 2 + 190, -f.wid / 2 - 12 - i * 10); papis.push({ i: lamps.length, x, z, y: f.elev + 1, a: [3.7, 3.25, 2.75, 2.3][i] }); lamps.push([x, f.elev + 1, z, '#ffffff', 1.5]); }
   }
 
-  const main = fields.find(f => f.big); if (main) airport(main, g);
+  const main = fields.find(f => f.big); if (main) airport(main, g); g.turning = []; for (const f of fields) if (f.mil) base(f, g);
 
   // Light points: small by day, glowing at night.
     const lampGeo = new THREE.BufferGeometry(), lampCol = [];
@@ -424,7 +479,7 @@ const Scene3 = (() => {
   })), { frustumCulled: false, name: 'lamps' }));
     // Aircraft parked on the aprons
     const src = Models.make('trainer').body;
-    for (const [i, f] of fields.entries()) if (!f.big && !f.water) for (let k = 0; k < (i ? 1 : 3); k++) {
+    for (const [i, f] of fields.entries()) if (!f.big && !f.water && !f.mil) for (let k = 0; k < (i ? 1 : 3); k++) {
       const al = -f.len * .12 + 60 - k * 16, ac = 92, o = src.clone();
       o.position.set(f.x + f.dx * al + f.rx * ac, f.elev + 1.28, f.z + f.dz * al + f.rz * ac); o.rotation.y = -f.hdg * Math.PI / 180 + Math.PI / 2;
       o.traverse(m => { if (m.isMesh) m.castShadow = true; }); root.add(o); obstacles.push([o.position.x, o.position.z, 3.5, f.elev + 3]);
@@ -700,15 +755,16 @@ const Scene3 = (() => {
 
   let cloudT = 0, tick = 0;
   // Pose the aircraft from the flight state and refresh anything that follows the camera.
-  function update(s, cam, dt, wind, cockpit) {
+  function update(s, cam, dt, wind, cockpit, hud) {
     U.time.value += dt;
     plane.visible = !s.crashed || s.crashed === 'hard';
     plane.position.set(...s.p); plane.quaternion.set(...s.q);
-    model.pose(s, dt, U.time.value, cockpit);
+    model.pose(s, dt, U.time.value, cockpit, hud);
     sky.position.copy(cam.position); const y = Math.max(cam.position.y, 1), D = FLAT + Math.sqrt(2 * R * y); U.dip.value = Math.max(Math.atan((y + (D - FLAT) ** 2 / (2 * R)) / D) - .01, 0); U.high.value = smooth(6000, 26000, y); U.haze.value = 1 / (15000 + Math.min(y, 14000) * 5);
     if (tick++ % 5 === 0) roam(cam.position, few ? 5 : 7); cam.updateMatrixWorld(); cull(cam);
     sun.target.position.copy(plane.position); sun.position.copy(plane.position).addScaledVector(U.sunDir.value, 400);
     const g = regions[World.chart], { socks, papis, lampGeo } = g?.group ? g : regions[0], near = !!g?.group;
+    for (const c of (near ? g : regions[0]).turning || []) c.rotation.y = U.time.value * c.userData.rate;
     for (const c of socks) { c.rotation.y = Math.atan2(wind[0], wind[2]); c.rotation.x = wind[0] || wind[2] ? .12 + Math.sin(U.time.value * 5) * .05 : 1.3; }
     if ((cloudT -= dt) < 0) { cloudT = 1.2; cloud(cam.position); }
     const col = lampGeo.attributes.color; // glide-path lights: white when you are above that lamp's angle, red below
