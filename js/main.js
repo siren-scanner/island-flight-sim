@@ -13,7 +13,7 @@
     ['field', 'Airfield', Object.fromEntries(fields.map(f => [f.id, f.name]))],
     ['start', 'Start', { ground: 'On the runway', air: 'In the air' }],
     ['entry', 'Begin', { orbit: 'In space', final: 'At 40,000 feet' }],
-    ['look', 'Time of day', { day: 'Day', golden: 'Golden hour', night: 'Night' }],
+    ['look', 'Starting time', { day: 'Day', golden: 'Golden hour', night: 'Night' }],
     ['wind', 'Wind', { calm: 'Calm', breeze: 'Breezy' }],
     ['hands', 'Handling', { assist: 'Assisted', direct: 'Direct' }],
     ['pull', 'To climb', { down: 'Pull stick down', up: 'Push stick up' }],
@@ -90,7 +90,7 @@
   const spot = () => glide() ? Entry.SPOT : 190, landingScore = (l, f) => { const vs = Math.abs(lastTouch.vs), past = l.along + f.len / 2, big = glide() ? 2.5 : 1; return clamp(100 - Math.max(0, vs - .7 * big) * 16 - Math.max(0, Math.abs(l.across) - .8 * big) * 3 / big - Math.min(Math.abs(past - spot()) / 9 / big, 30) - (bounces - 1) * 6, 0, 100); };
 
   function begin(demo) {
-    const f = field(); t = clock = ringAt = bounces = endT = coach = 0; flown = false; lastTouch = null; look.yaw = look.pitch = 0;
+    const f = field(); t = clock = ringAt = bounces = endT = coach = 0; Scene3.setLook(cfg.look); flown = false; lastTouch = null; look.yaw = look.pitch = 0;
     acc = 0; camQ = null; flyby = null;
     const k = K(), id = cfg.craft, make = (x, y, z, hdg, v, thr, flap = 0) => Flight.create(x, y, z, hdg, v, thr, id, flap); Scene3.setCraft(id); duel = arena = null; Scene3.setFoe(null); Scene3.tracers([]); $('bFire').hidden = demo || cfg.mode !== 'dog' && Net.room?.m !== 'fight'; if (!demo) Net.craft(id); $('bFlap').hidden = !$('bFire').hidden;
     World.use(cfg.mode === 'canyon' && !demo ? gorge().chart : demo || ['rings', 'dog'].includes(cfg.mode) || Net.room?.m === 'fight' ? 0 : f.c);
@@ -754,7 +754,7 @@
     if (state === 'menu') { Object.assign(inp, { x: clamp(Math.atan(s.ias ** 2 / 8800) / K().hand.bank, 0, 1), y: 0, r: 0, steer: 0, brake: 0 }); env.assist = true; } else { readInput(dt); env.assist = cfg.hands === 'assist'; if (ap && state === 'fly' || ap && Net.room) autofly(dt); }
     const gust = cfg.wind === 'breeze' && state !== 'menu' ? Math.min(s.agl / 30, 1) : 0, n = k => World.noise(t * .55, k) * 1.6 * gust;
     env.wind = [wind[0] + n(3.3), n(7.7) * .9, wind[2] + n(11.1)];
-    const before = s.p.slice(); acc += dt * (ap?.shuttle && state === 'fly' ? warp : 1); while (acc >= 1 / 240) { Flight.step(s, inp, 1 / 240, env); acc -= 1 / 240; }
+    const before = s.p.slice(); const pass = dt * (ap?.shuttle && state === 'fly' ? warp : 1); acc += pass; Scene3.turn(pass); while (acc >= 1 / 240) { Flight.step(s, inp, 1 / 240, env); acc -= 1 / 240; }
     if (state === 'menu' && glide()) { s.p[1] = 330; s.hold = s.v[1] = 0; const k = 125 / Math.hypot(s.v[0], s.v[2]); s.v[0] *= k; s.v[2] *= k; } // no engine to keep it up behind the menu
     if (state !== 'menu') { const to = World.settle(s.p[0], s.p[2]); if (to !== World.chart) moveChart(to, before); }
     if (Net.room) company(dt); else if (crew.length) crew = [];

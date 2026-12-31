@@ -25,14 +25,17 @@ const Scene3 = (() => {
   // ---------- shared light and haze ----------
   const U = {
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, cTop: { value: C(0) }, cHor: { value: C(0) }, cGlow: { value: C(0) },
-    cSun: { value: C(0) }, haze: { value: 1 / 15000 }, time: { value: 0 }, night: { value: 0 }, dip: { value: 0 }, high: { value: 0 }, space: { value: 0 }
+    cSun: { value: C(0) }, haze: { value: 1 / 15000 }, time: { value: 0 }, night: { value: 0 }, dip: { value: 0 }, high: { value: 0 }, space: { value: 0 },
+    sol: { value: new THREE.Vector3(0, 1, 0) }, lit: { value: 1 }, disc: { value: 1 } // the true sun (sunDir is the moon at night), the daylight here, and how strongly the sun or moon glows
   };
   const HAZE = `
-    uniform vec3 sunDir,cTop,cHor,cGlow,cSun; uniform float haze,time,night,dip,high,space;
-    vec3 hazeCol(vec3 d){float s=max(dot(normalize(d.xz+1e-4),normalize(sunDir.xz+1e-4)),0.);return mix(cHor,cGlow,pow(s,5.)*.7);}
+    uniform vec3 sunDir,cTop,cHor,cGlow,cSun; uniform float haze,time,night,dip,high,space,lit,disc; uniform vec3 sol;
+    // Daylight at a place seen from here, compared with here: far off, over the curve of the planet, it may be night already
+    vec3 dayAt(vec3 p){vec2 o=p.xz-cameraPosition.xz;float e=dot(normalize(vec3(o.x,${R}.,o.y)),sol)+sqrt(max(p.y,0.)*1e-5);return clamp(mix(.07,1.,smoothstep(-.16,.1,e))/lit,.07,4.)*mix(vec3(1.),mix(vec3(.45,.7,1.3),mix(vec3(1.25,.55,.3),vec3(1.),smoothstep(-.05,.34,e)),smoothstep(-.26,-.08,e)),space);}
+    vec3 hazeCol(vec3 d){float s=max(dot(normalize(d.xz+1e-4),normalize(sunDir.xz+1e-4)),0.);return mix(cHor,cGlow,pow(s,5.)*.7*disc);}
     vec3 skyCol(vec3 d){float h=max(d.y+dip,0.);vec3 c=mix(hazeCol(d),cTop*(1.-high*.85)*(1.-space*.96),1.-exp(-h*(3.6+high*5.+space*22.)));float s=max(dot(d,sunDir),0.);
-      return c+cGlow*(pow(s,8.)*.16+pow(s,80.)*.35);}
-    vec3 addHaze(vec3 c,vec3 p){vec3 v=p-cameraPosition;float d=length(v);float f=1.-exp(-pow(d*haze,1.35));return mix(c,hazeCol(v/d),f);}`;
+      c+=cGlow*(pow(s,8.)*.16*(1.-space)+pow(s,mix(80.,400.,space))*.35)*disc;if(space>.01){float t=min(dip*1.05,1.5);c*=mix(vec3(1.),dayAt(cameraPosition*vec3(1.,0.,1.)+vec3(d.x,0.,d.z)/max(length(d.xz),1e-3)*tan(t)*${R}.),space);}return c;}
+    vec3 addHaze(vec3 c,vec3 p){vec3 v=p-cameraPosition;float d=length(v);float f=1.-exp(-pow(d*haze,1.35));return mix(c,hazeCol(v/d),f)*dayAt(p);}`;
   const NOISE = `
     float h21(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -71,8 +74,8 @@ const Scene3 = (() => {
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position,1.);}',
     fragmentShader: `varying vec3 d;${HAZE}${NOISE}
       void main(){vec3 v=normalize(d);vec3 c=skyCol(v);float s=dot(v,sunDir);
-      c+=cSun*smoothstep(mix(.99965,.99985,night),mix(.99985,.9999,night),s)*mix(12.,2.5,night);
-      float dark=max(step(.5,night),space);if(dark>.02&&v.y>-dip){vec2 g=vec2(atan(v.z,v.x)*90.,asin(v.y)*90.);float r=h21(floor(g));vec2 q=fract(g)-.5;
+      c+=cSun*smoothstep(mix(.99965,.99985,night),mix(.99985,.9999,night),s)*mix(12.,2.5,night)*disc;
+      float dark=max(smoothstep(.55,1.,night),space);if(dark>.02&&v.y>-dip){vec2 g=vec2(atan(v.z,v.x)*90.,asin(v.y)*90.);float r=h21(floor(g));vec2 q=fract(g)-.5;
         c+=step(.986,r)*smoothstep(.2,.02,length(q*vec2(cos(asin(v.y)),1.)))*smoothstep(0.,.25,v.y+dip*space)*fract(r*917.)*.9*dark;}
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
@@ -179,7 +182,7 @@ const Scene3 = (() => {
         float f=.02+.98*pow(1.-max(dot(-v,n),0.),5.);f=min(f,.75);
         vec3 c=mix(body,skyCol(normalize(r)),f);
         float g=max(dot(normalize(r),sunDir),0.);
-        c+=cSun*(pow(g,350.)*3.+pow(g,40.)*.10)*mix(1.,.25,night);
+        c+=cSun*(pow(g,350.)*3.+pow(g,40.)*.10)*mix(1.,.25,night)*disc;
         if(k<.075){float fo=vn(w.xz*.12+time*.3)*.6+vn(w.xz*.5-time*.4)*.4;
         float surf=smoothstep(.055,.0,k+sin(time*.7+w.x*.02+w.z*.03)*.008)*smoothstep(.38,.62,fo+.1);
         c=mix(c,(cSun*light+cTop)*.8,surf*.8);}
@@ -254,8 +257,8 @@ const Scene3 = (() => {
 
   // ---------- villages, lighthouses, boats ----------
   const glowMat = lam({ vertexColors: true, flatShading: true }, { // windows light up at night
-    post: `if(night>.5){vec3 q=vWP*vec3(.55,.5,.55);float w=step(.45,fract(q.x+q.z))*step(.35,fract(q.y))*step(.45,h21(floor(vWP.xz*.12)));
-      vec3 nn=normalize(cross(dFdx(vWP),dFdy(vWP)));gl_FragColor.rgb+=vec3(1.,.62,.25)*w*step(abs(nn.y),.3)*.55;}` });
+    post: `if(night>.2){vec3 q=vWP*vec3(.55,.5,.55);float w=step(.45,fract(q.x+q.z))*step(.35,fract(q.y))*step(.45,h21(floor(vWP.xz*.12)));
+      vec3 nn=normalize(cross(dFdx(vWP),dFdy(vWP)));gl_FragColor.rgb+=vec3(1.,.62,.25)*w*step(abs(nn.y),.3)*.55*smoothstep(.2,.7,night);}` });
   let roofG, paint;
   (() => {
     roofG = new THREE.CylinderGeometry(.01, .72, .55, 4, 1).rotateY(Math.PI / 4).translate(0, 1.27, 0);
@@ -651,7 +654,7 @@ const Scene3 = (() => {
         void main(){float a=texture2D(map,u).a*fade;if(a<.01)discard;
         vec3 v=normalize(w-cameraPosition);float s=pow(max(dot(v,sunDir),0.),6.);
         vec3 lit=cSun*mix(.9,.55,night)+cTop*.35,dark=(cHor*.55+cTop*.35);
-        vec3 c=mix(dark,lit,smoothstep(0.,.85,t))+cGlow*s*.5;
+        vec3 c=mix(dark,lit,smoothstep(0.,.85,t))+cGlow*s*.5*disc;
         gl_FragColor=vec4(addHaze(c,w),a*.92);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -696,7 +699,7 @@ const Scene3 = (() => {
   // ---------- the aircraft ----------
   const plane = new THREE.Group(), built = {}; let model;
   scene.add(plane);
-  const dress = o => o.traverse(m => { if (env && m.material?.isMeshStandardMaterial && m.material.envMap !== env.texture) { m.material.envMap = env.texture; m.material.envMapIntensity = .8; m.material.needsUpdate = true; } });
+  const dress = o => o.traverse(m => { if (env && m.material?.isMeshStandardMaterial && m.material.envMap !== env.texture) { if (!m.material.envMap) m.material.needsUpdate = true; m.material.envMap = env.texture; m.material.envMapIntensity = .8; } });
   function setCraft(id) {
     model = built[id] ||= Models.make(id); plane.clear(); plane.add(model.group); dress(plane);
   }
@@ -740,21 +743,35 @@ const Scene3 = (() => {
   }
 
   // ---------- time of day ----------
-  const LOOKS = {
-    day: { el: 48, az: 215, top: '#1f6fc0', hor: '#b5d9ec', glow: '#fff3d6', sun: '#fff4df', power: 3.1, hemi: .95, sky: '#a9d2f2', ground: '#7a7550', exp: .92, night: 0 },
-    golden: { el: 9, az: 262, top: '#35629a', hor: '#f0b184', glow: '#ff8a3c', sun: '#ffb469', power: 3.4, hemi: .75, sky: '#b9b8d8', ground: '#7a5a48', exp: .95, night: 0 },
-    night: { el: 34, az: 140, top: '#050b1f', hor: '#16284a', glow: '#33507c', sun: '#9fbbe8', power: .55, hemi: .3, sky: '#3d5a92', ground: '#141a26', exp: 1.25, night: 1 }
-  };
-  let renderer;
-  function setLook(name) {
-    const L = LOOKS[name], e = L.el * Math.PI / 180, a = L.az * Math.PI / 180;
-    U.sunDir.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
-    U.cTop.value.set(L.top); U.cHor.value.set(L.hor); U.cGlow.value.set(L.glow); U.cSun.value.set(L.sun); U.night.value = L.night;
-    sun.color.set(L.sun); sun.intensity = L.power; hemi.intensity = L.hemi * 1.6; hemi.color.set(L.sky); hemi.groundColor.set(L.ground);
-    renderer.toneMappingExposure = L.exp;
-    const s2 = new THREE.Scene(); s2.add(new THREE.Mesh(sky.geometry, skyMat));
-    const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromScene(s2, 0, .1, 200); env?.dispose(); env = rt; pm.dispose();
-    dress(scene);
+  // How it looks with the sun this many degrees up. In between, the looks blend
+  const LOOKS = [
+    [32, { top: '#1f6fc0', hor: '#b5d9ec', glow: '#fff3d6', sun: '#fff4df', power: 3.1, hemi: .95, sky: '#a9d2f2', ground: '#7a7550', exp: .92, night: 0 }],
+    [9, { top: '#35629a', hor: '#f0b184', glow: '#ff8a3c', sun: '#ffb469', power: 3.4, hemi: .75, sky: '#b9b8d8', ground: '#7a5a48', exp: .95, night: 0 }],
+    [1, { top: '#2a4678', hor: '#d98560', glow: '#ff6a2c', sun: '#ff8a48', power: 2.4, hemi: .85, sky: '#8f8fc0', ground: '#5c463f', exp: 1, night: .2 }],
+    [-5, { top: '#121f45', hor: '#5d4c69', glow: '#7a4652', sun: '#7a7fa8', power: .55, hemi: .95, sky: '#5a659c', ground: '#34333f', exp: 1.12, night: .7 }],
+    [-12, { top: '#050b1f', hor: '#16284a', glow: '#33507c', sun: '#9fbbe8', power: .55, hemi: .3, sky: '#3d5a92', ground: '#141a26', exp: 1.25, night: 1 }]
+  ].map(([el, L]) => [el, Object.fromEntries(Object.entries(L).map(([k, v]) => [k, typeof v === 'string' ? C(v) : v]))]);
+  // Where the sun stands when a flight begins: [degrees up, compass direction]. Midnight is a full moon, opposite the sun
+  const START = { day: [48, 215], golden: [9, 262], night: [-34, 320] }, DAY = 6 * 3600; // the planet turns once in this many seconds
+  let renderer, begins = 'day', solar = null, drawn = 1e9, pm = null; // solar: which way the sun is, seen from the planet, whose axis is y
+  function setLook(name) { begins = name; solar = null; }
+  function turn(dt) { if (!solar) return; const a = Math.PI * 2 * dt / DAY, c = Math.cos(a), s = Math.sin(a), [x, y, z] = solar; solar = [x * c - z * s, y, x * s + z * c]; }
+  const unit = v => { const l = Math.hypot(...v); return v.map(q => q / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  function sunlight(p, cam) { // the light for this place on the planet
+    const g = (x, z) => World.toGlobe(World.charts[World.chart], x, z), u = g(p.x, p.z), a = g(p.x + 100, p.z), e = unit(a.map((v, i) => v - u[i])), b = g(p.x, p.z + 100).map((v, i) => v - u[i]), k = dot(b, e), s = unit(b.map((v, i) => v - k * e[i])); // up, east and south on the chart
+    if (!solar) { const [el, az] = START[begins].map(v => v * Math.PI / 180), n = World.north(p.x, p.z), x = Math.sin(az + n) * Math.cos(el), z = -Math.cos(az + n) * Math.cos(el); solar = u.map((v, i) => v * Math.sin(el) + e[i] * x + s[i] * z); drawn = 1e9; }
+    const S = U.sol.value.set(dot(solar, e), dot(solar, u), dot(solar, s)), lift = Math.sqrt(2 * Math.max(cam.y, 0) / R); // from high up you see over the edge, so the sun sets later
+    let el = Math.asin(Math.max(-1, Math.min(1, S.y))) * 57.3; if (el < 9) el = Math.min(9, el + lift * 57.3);
+    if (el > -5) el += Math.max(0, 32 - el) * U.space.value * Math.min(1, (el + 5) / 14); // in space there is no red air between you and the sun
+    U.lit.value = .07 + .93 * smooth(-.16, .1, S.y + lift);
+    const moon = el < -5.4; if (moon) U.sunDir.value.copy(S).negate(); else U.sunDir.value.copy(S); U.disc.value = moon ? smooth(-5.6, -11, el) : smooth(-5.2, -1, el);
+    let i = 0; while (i < LOOKS.length - 2 && el < LOOKS[i + 1][0]) i++; const [A, L] = LOOKS[i], [B, M] = LOOKS[i + 1], w = Math.max(0, Math.min(1, (A - el) / (A - B))), mix = q => L[q] + (M[q] - L[q]) * w, hue = (c, q) => c.copy(L[q]).lerp(M[q], w);
+    hue(U.cTop.value, 'top'); hue(U.cHor.value, 'hor'); hue(U.cGlow.value, 'glow'); hue(U.cSun.value, 'sun'); U.night.value = mix('night');
+    sun.color.copy(U.cSun.value); sun.intensity = mix('power') * (moon ? smooth(-5.6, -11, el) : smooth(-4, 1, el)); hemi.intensity = mix('hemi') * 1.6; hue(hemi.color, 'sky'); hue(hemi.groundColor, 'ground'); renderer.toneMappingExposure = mix('exp');
+    if (Math.abs(el - drawn) > (el > 30 && drawn > 30 ? 25 : 2.5)) { // what shiny surfaces reflect: drawn again only when the light has changed
+      drawn = el; const was = [U.dip.value, U.high.value, U.space.value]; U.dip.value = U.high.value = U.space.value = 0;
+      const s2 = new THREE.Scene(); s2.add(new THREE.Mesh(sky.geometry, skyMat)); pm ||= new THREE.PMREMGenerator(renderer); const old = env; env = pm.fromScene(s2, 0, .1, 200); dress(scene); old?.dispose(); [U.dip.value, U.high.value, U.space.value] = was;
+    }
   }
 
   function init(canvas, small) {
@@ -775,7 +792,7 @@ const Scene3 = (() => {
     model.pose(s, dt, U.time.value, cockpit, hud);
     sky.position.copy(cam.position); const y = Math.max(cam.position.y, 1), D = FLAT + Math.sqrt(2 * R * y); U.dip.value = Math.max(Math.atan((y + (D - FLAT) ** 2 / (2 * R)) / D) - .01, 0); U.high.value = smooth(6000, 26000, y); U.space.value = smooth(27000, 56000, y); U.haze.value = 1 / (15000 + Math.min(y, 14000) * 5 + U.space.value * 160000);
     const pace = few ? 1.6 : 2.5; if (tick++ % 6 === 0) { roam(cam.position, pace * .5); for (const o of farTrees) { const d = Math.hypot(o.m.boundingSphere.center.x + root.position.x - cam.position.x, o.m.boundingSphere.center.z + root.position.z - cam.position.z), near = !World.chart && d < 4600; o.m.geometry = near ? o.near : o.far; o.m.castShadow = near && d < 2600; } } else work(pace); cam.updateMatrixWorld(); cull(cam);
-    sun.target.position.copy(plane.position); sun.position.copy(plane.position).addScaledVector(U.sunDir.value, 400);
+    sunlight(plane.position, cam.position); sun.target.position.copy(plane.position); sun.position.copy(plane.position).addScaledVector(U.sunDir.value, 400);
     const g = regions[World.chart], { socks, papis, lampGeo } = g?.group ? g : regions[0], near = !!g?.group;
     for (const c of (near ? g : regions[0]).turning || []) c.rotation.y = U.time.value * c.userData.rate;
     for (const c of socks) { c.rotation.y = Math.atan2(wind[0], wind[2]); c.rotation.x = wind[0] || wind[2] ? .12 + Math.sin(U.time.value * 5) * .05 : 1.3; }
@@ -786,5 +803,5 @@ const Scene3 = (() => {
     stepParts(dt);
   }
   function resize(h, px) { lampPx.value = px; pMat.uniforms.h.value = h * px; }
-  return { scene, plane, setCraft, setFoe, poseFoe, others, tracers, init, setLook, update, resize, puff, setRings, rings, U, bend, arrive, rebase, stats: () => ({ tiles: tiles.size, shown: shown.length }) };
+  return { scene, plane, setCraft, setFoe, poseFoe, others, tracers, init, setLook, turn, update, resize, puff, setRings, rings, U, bend, arrive, rebase, stats: () => ({ tiles: tiles.size, shown: shown.length }) };
 })();
