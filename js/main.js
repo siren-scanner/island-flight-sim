@@ -527,13 +527,13 @@
   function coaching() {
     if (camp && !duel) {
       const q = Campaign.step(camp), g = q?.do === 'land' && fields.find(f => f.id === q.at && !f.twin); if (!q) return '';
-      if (!(s.ground && !flown) && camp.since < 9) return q.say; if (s.ground && flown) return s.ias > 3 && !s.water ? how('Down. Throttle to zero and hold Brake.', 'Down. Throttle to zero (S) and hold Space.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}.`) : '';
+      if (!(s.ground && !flown) && camp.since < 9) return q.say; if (s.ground && flown) return s.dial > 3 && !s.water ? how('Down. Throttle to zero and hold Brake.', 'Down. Throttle to zero (S) and hold Space.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}.`) : '';
       if (g && g.c === World.chart) { const l = World.local(g, s.p[0], s.p[2]), d = Math.hypot(l.along, l.across) - g.len / 2, far = K().vref / 33; if (s.agl < 14 && d < 400) return `Throttle to zero, then gently ${climbDo()} to settle.`; if (d < 2600 * far && d > 300) return `${runway(g)}, heading ${face(g.hdg)}. Come in at about ${knots(K().vref)} knots.${folds() && !s.gearDown && !g.water ? ' Gear down.' : ''}${K().lift[2] && s.flap < 3 && d < 1800 * far ? ' Full flaps.' : ''}`; }
       if (flown || !s.ground) return camp.T < 25 && camp.i === 0 && s.agl < 45 ? 'Hold a gentle climb.' : '';
     }
     if (cfg.mode === 'circuit') {
       if (!flown) return s.ground && s.thr < .9 ? how('Slide the throttle all the way up.', 'Hold W for full throttle.', `Hold ${B('more')} for full throttle.`) : s.ias < K().vr ? `Hold the centreline. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
-      if (lastTouch) return s.ias > 3 ? how('Down. Throttle to zero and hold Brake, or full throttle to go round again.', 'Down. Throttle to zero (S) and hold Space, or full throttle to go round again.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}, or full throttle to go round again.`) : '';
+      if (lastTouch) return s.dial > 3 ? how('Down. Throttle to zero and hold Brake, or full throttle to go round again.', 'Down. Throttle to zero (S) and hold Space, or full throttle to go round again.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}, or full throttle to go round again.`) : '';
       if (ringAt === 0) return 'Climb straight ahead through the red gate.';
       if (ringAt < 3) return `Follow the gates round. Ease the throttle to about ${K().level} as you level off.`;
       if (ringAt === 3) return `Throttle to about ${K().down}${K().lift[2] && s.flap < 1 ? ' and lower the first stage of flap' : ''}.`;
@@ -543,7 +543,7 @@
     const f = field(), thr = how('Slide the throttle all the way up.', 'Hold W for full throttle.', `Hold ${B('more')} for full throttle.`);
     if (cfg.mode === 'land') {
       const d = Math.hypot(s.p[0] - f.x, s.p[2] - f.z) - f.len / 2;
-      if (lastTouch) return s.ias > 3 ? how('Down. Throttle to zero and hold Brake.', 'Down. Throttle to zero (S) and hold Space.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}.`) : '';
+      if (lastTouch) return s.dial > 3 ? how('Down. Throttle to zero and hold Brake.', 'Down. Throttle to zero (S) and hold Space.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}.`) : '';
       const far = K().vref / 33;
       if (d > 2450 * far) return `${runway(f)}: fly heading ${face(f.hdg)} until the numbers are ahead of you.`;
       if (d > 2150 * far) return `Aim for the near end of the runway. Keep about ${knots(K().vref)} knots with the throttle.`;
@@ -552,7 +552,7 @@
     }
     if (cfg.mode === 'orbit') {
       const g = Entry.where(s, f), open = how('slide the airbrake up', 'hold W for more speed brake', `hold ${B('more')} for more speed brake`), shut = how('slide the airbrake down', 'hold S for less speed brake', `hold ${B('less')} for less speed brake`);
-      if (lastTouch) return s.ias > 3 ? how('Down. Hold Brake until you stop.', 'Down. Hold Space until you stop.', `Down. Hold ${B('brake')} until you stop.`) : '';
+      if (lastTouch) return s.dial > 3 ? how('Down. Hold Brake until you stop.', 'Down. Hold Space until you stop.', `Down. Hold ${B('brake')} until you stop.`) : '';
       if (ap && t < 9) return 'Coming home from orbit, belly first. The computer is flying: move the stick whenever you want to take over.';
       if (ap && t < 19) return `${f.name} is beyond the horizon. No engines, so there is one chance to land.`;
       if (s.heat > .5 && t < 60 && t > 34) return 'The air is glowing: this is the hottest part.';

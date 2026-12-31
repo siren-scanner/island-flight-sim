@@ -18,7 +18,7 @@ const Hud = (() => {
   const window_ = (g, s, unit) => { g.fillStyle = '#1b2326'; g.fillRect(-42, 24, 84, 32); text(g, s, 0, 41, 32, '#fff', 700); text(g, unit, 0, 70, 21, '#b4ccd1'); };
 
   const face = s => s.hdg - World.north(s.p[0], s.p[2]); // compass heading: true north, not the chart's
-  const kt = s => s.ias * 1.944, ft = s => s.p[1] * 3.281, deg = a => (a * 57.2958 + 360) % 360;
+  const kt = s => s.dial * 1.944, ft = s => s.p[1] * 3.281, deg = a => (a * 57.2958 + 360) % 360;
   let D; const sp = v => -2.45 + Math.min(v, D.max) / D.max * 4.9; // D is the current aircraft's speed scale
   const G = {
     speed(g, s) {

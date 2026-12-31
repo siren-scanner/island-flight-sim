@@ -41,7 +41,7 @@ const Flight = (() => {
       p: [x, y, z], q, v: [Math.sin(h) * speed, 0, -Math.cos(h) * speed], w: [0, 0, 0],
       thr, rpm: thr, flap, flapPos: flap, trim: 0, hold: 0, line: h, bias: 0,
       ctl: { x: 0, y: 0, r: 0 }, ground: false, crashed: null, touch: null,
-      ias: speed, tas: speed, alpha: 0, beta: 0, g: 1, stall: false, pitch: 0, bank: 0, hdg: h, vs: 0, agl: 0
+      ias: speed, dial: speed, tas: speed, alpha: 0, beta: 0, g: 1, stall: false, pitch: 0, bank: 0, hdg: h, vs: 0, agl: 0
     };
   }
 
@@ -258,6 +258,8 @@ const Flight = (() => {
     for (let i = 0; i < 4; i++) q[i] += .5 * dt * dq[i];
     const n = Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] /= n;
 
+    // The speed shown: airspeed, but rolling slowly it fades to the speed over the ground, so a parked aircraft reads 0 in any wind
+    const over = Math.hypot(v[0], v[2]), slow = over < 1.3 ? 0 : over; s.dial = s.ground ? slow + (Ve - slow) * Math.min(1, over / 15) ** 2 : Ve;
     s.ias = Ve; s.tas = V; s.alpha = al; s.beta = be; s.vs = v[1]; s.agl = p[1] - K.h - Math.max(0, env.height(p[0], p[2]));
     s.stall = !s.ground && V > 5 && (!K.top || Ve < 38) && !(s.mach > 1.5) && al > K.aS - .035 - fl * .03; s.mach = V / sky.sound; if (K.glider) s.heat = clamp((s.mach - 2.3) / 1.3, 0, 1) * clamp(Q / 700, 0, 1); // how brightly the air round it glows
 
