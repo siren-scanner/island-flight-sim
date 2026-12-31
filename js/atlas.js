@@ -81,6 +81,7 @@ const Atlas = (() => {
     if (me) { const s = toScreen(me.p); if (s.on) { plane(g, s.x, s.y, me.a + tilt(me.p), '#d9321f'); taken.push([s.x - 16, s.y - 16, s.x + 16, s.y + 16]); if (near < 5) text(g, 'You', s.x, s.y + 32, '700 15px ' + F, '#fff', true); } }
     for (const { f, p } of [...spots].sort((a, b) => !!b.f.big - !!a.f.big)) { const s = toScreen(p); if (s.on && s.z > .25 && (f.big || near > (f.c ? 1.3 : 6))) { g.globalAlpha = !opt.pick || opt.pick(f) ? 1 : .4; text(g, f.name, s.x, s.y - 12, `600 ${f.big ? 15 : 14}px ` + F, '#fff'); g.globalAlpha = 1; } }
     if (near < 6) for (const [n, p] of names) { const s = toScreen(p); if (s.on && s.z > .35) text(g, n, s.x, s.y + 6, '700 19px ' + F, '#ffe9b8'); }
+    if (aim) for (const [c, l] of [['#06161dcc', 6], ['#ffd98a', 2.5]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(W / 2 + x * 7, mid + y * 7); g.lineTo(W / 2 + x * 22, mid + y * 22); } g.stroke(); }
     // Scale bar
     const want = 110 / zoom * R, unit = 10 ** Math.floor(Math.log10(want)), len = [5, 2, 1].map(v => v * unit).find(v => v <= want), px = len / R * zoom, y = H - $('aFoot').offsetHeight - 18; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, y - 5); g.lineTo(16, y); g.lineTo(16 + px, y); g.lineTo(16 + px, y - 5); g.stroke(); g.font = '600 13px ' + F; g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(len >= 1000 ? len / 1000 + ' km' : len + ' m', 16, y - 9);
   }
@@ -90,13 +91,13 @@ const Atlas = (() => {
   // ---------- the words ----------
   function words() {
     const me = opt.me?.(); let t = '';
-    if (opt.pick) t = note || 'Tap an airfield to start there.';
+    if (opt.pick) t = note || (aim ? `Put the cross on an airfield and press ${aim} to start there.` : 'Tap an airfield to start there.');
     else if (me) { const b = spots.map(({ f, p }) => ({ f, ...World.course(me.p, p) })).sort((a, b) => a.d - b.d)[0], r = World.region(me.p); t = `${b.d < 2500 ? `You are at ${b.f.name}.` : `You are ${r === 'open sea' ? 'over the open sea' : 'over ' + r}. ${b.f.name} is ${dist(b.d)} ${way(b.hdg)}.`}`; }
     if (!opt.pick && $('aClear').hidden !== !opt.route.length) { $('aClear').hidden = !opt.route.length; }
     if ($('aWhere').textContent !== t) $('aWhere').textContent = t;
     if (opt.pick) return; const list = $('aList'); let at = me?.p, sum = 0;
     const kids = opt.route.map((w, i) => { const leg = at ? World.course(at, w.p).d : 0; at = w.p; sum += leg; const x = el('button', { type: 'button', textContent: '×', onclick: () => { opt.route.splice(i, 1); edited(); } }); x.setAttribute('aria-label', 'Remove ' + w.n); const go = el('button', { type: 'button', className: 'stopName', onclick: () => { look(w.p); change(); } }, el('b', { textContent: `${i + 1}. ${w.n}` }), el('small', { textContent: dist(leg) })); return el('li', {}, go, x); });
-    list.replaceChildren(...kids); $('aTip').textContent = opt.route.length ? `${opt.route.length} ${opt.route.length === 1 ? 'stop' : 'stops'}, ${dist(sum)} in all.` : 'Tap the globe or an airfield to add a waypoint.'; const m = (H - $('aFoot').offsetHeight) / 2; if (Math.abs(m - mid) > 1) { mid = m; change(); }
+    list.replaceChildren(...kids); $('aTip').textContent = opt.route.length ? `${opt.route.length} ${opt.route.length === 1 ? 'stop' : 'stops'}, ${dist(sum)} in all.` : aim ? `Put the cross on a place and press ${aim} to add a waypoint. ${aimTip}` : 'Tap the globe or an airfield to add a waypoint.'; const m = (H - $('aFoot').offsetHeight) / 2; if (Math.abs(m - mid) > 1) { mid = m; change(); }
   }
   function edited() { opt.changed?.(); words(); dirty = Math.max(dirty, 1); top(); }
   function tap(x, y) {
@@ -110,9 +111,9 @@ const Atlas = (() => {
 
   // ---------- fingers, mouse and wheel ----------
   const MAX = () => R / 9, zoomBy = (k, x = W / 2, y = mid) => { const p = toGlobe(x, y); zoom = clamp(zoom * k, fit * .7, MAX()); if (p && (x !== W / 2 || y !== mid)) { const q = toGlobe(x, y); if (q) { const a = World.latlon(p), b = World.latlon(q); lat = clamp(lat + a[0] - b[0], -89, 89); let d = a[1] - b[1]; d = ((d + 540) % 360) - 180; if (Math.abs(d) < 40) lon += d; } } change(); };
+  const pan = (dx, dy) => { const k = 180 / PI / zoom; lat = clamp(lat + dy * k, -89, 89); lon -= dx * k / Math.max(Math.cos(lat * PI / 180), .15); lon = ((lon + 540) % 360 + 360) % 360 - 180; change(); };
   function wire() {
     const ptr = new Map(); let moved = 0, gap = 0;
-    const pan = (dx, dy) => { const k = 180 / PI / zoom; lat = clamp(lat + dy * k, -89, 89); lon -= dx * k / Math.max(Math.cos(lat * PI / 180), .15); lon = ((lon + 540) % 360 + 360) % 360 - 180; change(); };
     oc.addEventListener('pointerdown', e => { oc.setPointerCapture(e.pointerId); if (!ptr.size) moved = 0; else moved = 99; ptr.set(e.pointerId, [e.clientX, e.clientY]); gap = 0; });
     oc.addEventListener('pointermove', e => {
       const o = ptr.get(e.pointerId); if (!o) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; o[0] = e.clientX; o[1] = e.clientY; moved += Math.abs(dx) + Math.abs(dy); if (moved < 8) return;
@@ -126,10 +127,19 @@ const Atlas = (() => {
   }
   function find() { const me = opt.me?.(); if (me) { look(me.p); zoom = clamp(Math.max(zoom, fit * 2.6), 1, MAX()); change(); } }
 
+  // With a controller: a cross in the middle, the globe moves under it
+  let aim = '', aimTip = ''; const setAim = (t, tip) => { aimTip = tip; if (aim === t) return; aim = t; if (open) { words(); change(); } };
+  function steer(dt, P) {
+    turn();
+    const k = v => Math.abs(v) < .15 ? 0 : v * Math.abs(v), x = k(P.v('roll')) + P.v('right') - P.v('left'), y = k(P.v('pitch')) + P.v('down') - P.v('up'), z = P.v('more') - P.v('less');
+    if (x || y) pan(-x * dt * 620, -y * dt * 620); if (Math.abs(z) > .05) zoomBy(Math.exp(z * dt * 1.7));
+    if (P.hit('main')) tap(W / 2, mid); else if (P.hit('view')) find(); else if (P.hit('gear') && !opt.pick && opt.route.length) { opt.route.pop(); edited(); } else if (P.hit('brake') || P.hit('map') || P.hit('pause')) close();
+  }
+
   // ---------- opening, closing, drawing ----------
   function show(o) {
     opt = o; box = $('atlas'); gc = $('aGround'); oc = $('aTop'); if (!show.done) { show.done = true; wire(); } note = ''; open = true; box.hidden = false; box.classList.toggle('pick', !!o.pick); $('aMe').hidden = !!o.pick; load(); if (!o.pick) words(); size(); zoom = fit;
-    const me = o.me?.(); if (me) look(me.p); else if (o.at) look(o.at); lat = clamp(lat, -75, 75); change(); words(); if (o.focus !== false) $('aClose').focus({ preventScroll: true });
+    const me = o.me?.(); if (me) look(me.p); else if (o.at) look(o.at); lat = clamp(lat, -75, 75); turn(); change(); words(); if (o.focus !== false && !aim) $('aClose').focus({ preventScroll: true });
   }
   function close() { if (!open) return; open = false; box.hidden = true; opt.closed?.(); }
   let beat = 0;
@@ -145,5 +155,5 @@ const Atlas = (() => {
     }
     if (now - beat > 500 && pic) { beat = now; turn(); top(); words(); }
   }
-  return { show, close, draw, tap, zoomBy, toScreen, get open() { return open; }, get busy() { return dirty || fine.on || !pic; } };
+  return { show, close, draw, tap, steer, aim: setAim, get view() { return { lat, lon, zoom }; }, zoomBy, toScreen, get open() { return open; }, get busy() { return dirty || fine.on || !pic; } };
 })();

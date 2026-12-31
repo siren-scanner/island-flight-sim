@@ -27,6 +27,8 @@
   $('o-craft').insertAdjacentHTML('beforeend', '<p id="about"></p>');
   $('o-level').insertAdjacentHTML('beforeend', '<p id="foeSays"></p>');
   const K = () => Craft[cfg.craft], knots = v => Math.round(v * KT / 5) * 5, own = k => (cfg.craft === 'trainer' ? k : k + '.' + cfg.craft) + Scores.suffix(); // scores are kept per aircraft
+  Pad.init(store); const how = (finger, keys, pad) => Pad.on ? pad : touch ? finger : keys, B = Pad.label; // wording for whatever is in your hands
+  const padHelp = () => { const T = [[B('roll'), 'Bank and climb'], [`${B('more')}, ${B('less')}`, 'Throttle up, down'], [`${B('yawL')}, ${B('yawR')}`, 'Yaw left, right'], ...armed() ? [[B('main'), 'Fire'], [B('brake'), 'Airbrake']] : [[B('main'), 'Autopilot on, off'], [B('brake'), 'Wheel brakes, airbrake in flight'], [B('gear'), 'Landing gear'], [`${B('down')}, ${B('up').replace('D-pad ', '')}`, 'More flaps, less flaps'], ['With autopilot', 'The same buttons, and left and right, change height and heading']], [B('view'), 'Change view'], [B('lookX'), 'Look around'], ...armed() ? [] : [[B('map'), 'World map']], [B('pause'), 'Pause']]; return `<dl class="pads">${T.filter(q => !/not set/.test(q[0])).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`; };
   const KEYS = '<dl><dt>↓ ↑</dt><dd>Nose up, nose down</dd><dt>← →</dt><dd>Bank left, right</dd><dt>W S</dt><dd>Throttle up, down</dd><dt>A D</dt><dd>Yaw (rudder) left, right</dd><dt>N</dt><dd>World map</dd><dt>H</dt><dd>Autopilot on, off</dd><dt>F V</dt><dd>Flaps down, up</dd><dt>Space</dt><dd>Wheel brakes, airbrake in flight</dd><dt>G</dt><dd>Landing gear up, down</dd><dt>T Y</dt><dd>Trim (direct handling)</dd><dt>C M P R</dt><dd>View, mute, pause, restart</dd></dl>';
   const TOUCH = '<dl><dt>Right thumb</dt><dd>Stick: bank and climb</dd><dt>Left thumb</dt><dd>Throttle</dd><dt>Flaps</dt><dd>Tap for slow flight and landing</dd><dt>Gear</dt><dd>Tap to raise or lower the wheels, on planes that can</dd><dt>Yaw</dt><dd>Slide to swing the nose left or right</dd><dt>Small map</dt><dd>Tap for the world map and waypoints</dd><dt>Autopilot</dt><dd>Tap in the air to hold height, heading and speed. Move the stick to take over</dd><dt>Drag the view</dt><dd>Look around</dd></dl>';
 
@@ -119,7 +121,7 @@
   const fly = () => { setState('fly'); };
   const again = () => { begin(); fly(); }, toMenu = () => { if (camp) { camp = null; Object.assign(cfg, kept); Scene3.setLook(cfg.look); } Net.leave(); lastArena = null; begin(true); setState('menu'); };
   const out = () => camp ? ['Missions', () => { toMenu(); openCamp(); }] : [Net.room ? 'Leave room' : 'Change flight', toMenu];
-  const pause = () => { if (state === 'fly' && Net.room) return roomCard(); if (state === 'fly') card('Paused', duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], out()]); };
+  const pause = () => { if (state === 'fly' && Net.room) return roomCard(); if (state === 'fly') card('Paused', Pad.on ? padHelp() : duel ? touch ? DOGTOUCH : DOGKEYS : touch ? TOUCH : KEYS, [['Resume', fly], ['Start again', again], out()]); };
 
   $('menu').addEventListener('change', e => { cfg[e.target.name] = e.target.value; store.set('cfg', cfg); showOpts(); if (ready && e.target.name === 'look') Scene3.setLook(cfg.look); if (ready && e.target.name === 'craft') begin(true); layout(); });
   const log = () => Campaign.clean(store.get('campaign' + Scores.suffix(), {})), starry = n => '★'.repeat(n) + '☆'.repeat(3 - n); // each pilot has their own campaign
@@ -164,6 +166,54 @@
     sheet('Scores', [...news ? [el('p', { textContent: news })] : [], ...Net.ready ? [el('div', { className: 'row' }, tab('This device', false), tab('Everyone online', true))] : [], el('div', { className: 'row' }, pick('Event', Object.entries(Scores.EVENTS).map(([k, v]) => [k, v[0]]), evShown, v => evShown = v), pick('Aircraft', Object.entries(Craft).map(([k, c]) => [k, c.name]), craftShown, v => craftShown = v)), empty, board],
       [Scores.me ? ['Send my scores', () => send(false)] : ['Add your name', () => openPilot(() => openScores())], ...Scores.me ? [["Send everyone's scores", () => send(true)]] : [], ['Close', close]]);
   }
+  // ---------- controller ----------
+  let padLive = null; // redraws the controller screen while it is open
+  function openPad(note) {
+    Pad.stop(); const head = el('p', { textContent: '' }), live = el('p', { className: 'padLive' }), body = el('div'), names = el('select', { onchange() { store.set('padNames', names.value); openPad(); } }, ...[['', 'Button names: automatic'], ['xbox', 'Button names: Xbox'], ['ps', 'Button names: PlayStation'], ['nin', 'Button names: Nintendo']].map(([value, textContent]) => el('option', { value, textContent, selected: store.get('padNames', '') === value }))); names.setAttribute('aria-label', 'Button names');
+    let had = null; const show = () => {
+      if (had !== null && had !== Pad.here) return openPad(); if (had === null) { had = Pad.here; if (had) { body.innerHTML = padHelp(); body.append(el('div', { className: 'row', style: 'margin-top:12px' }, names)); } else body.replaceChildren(el('p', { textContent: 'Connect it by Bluetooth or cable in your phone or computer settings, come back here, then press any button on it. Browsers hide a controller until you press something.' })); }
+      head.textContent = note || (!had ? 'No controller found yet.' : `${Pad.title()} is connected.${Pad.known ? '' : ' This browser does not know its layout, so set up the buttons once.'}`); const t = had ? `Pressed: ${Pad.pressed() || 'nothing'}` : ''; if (live.textContent !== t) live.textContent = t; live.hidden = !had;
+    };
+    sheet('Controller', [head, live, body], [...Pad.here ? [['Set up buttons', () => setPad()]] : [], ...Pad.custom ? [['Use the standard layout', () => { Pad.reset(); openPad('Back to the standard layout.'); }]] : [], ['Close', close]]); padLive = { is: head, show }; show();
+  }
+  function setPad(focus) { // choose what each button does
+    const msg = el('p', { textContent: 'Choose an action, then press the button you want for it.' }), rows = {};
+    const ask = (id, after) => { const a = Pad.ACTS.find(q => q[0] === id), row = rows[id]; for (const k in rows) rows[k].classList.toggle('on', k === id); row.lastChild.textContent = '…'; row.scrollIntoView({ block: 'center' }); msg.textContent = a[2] ? `${a[1].split(' (')[0]}: ${a[2].toLowerCase()}${id === 'lever' ? '' : ', then let go'}.` : `Press the button for: ${a[1].toLowerCase()}.`; Pad.listen(id, k => { if (!row.isConnected) return; for (const q in rows) { rows[q].classList.remove('on'); rows[q].lastChild.textContent = B(q); } msg.textContent = k ? `Saved: ${a[1].split(/,| \(/)[0].toLowerCase()} is ${B(id)}.` : 'Nothing was pressed, so that one stays as it was.'; }); };
+    const list = Pad.ACTS.map(([id, name]) => rows[id] = el('button', { type: 'button', className: 'plain', onclick: () => ask(id) }, el('span', { textContent: name }), el('small', { textContent: B(id) })));
+    msg.className = 'padAsk'; sheet('Set up buttons', [msg, el('div', { className: 'camp' }, ...list)], [['Done', () => openPad()]]); $('cBtns').firstChild.className = '';
+  }
+  $('bPad').onclick = () => openPad();
+  // Once a frame, whatever is on the screen
+  const apRep = {}; let padRoot = $('menu'), padHold = 0, awake = null;
+  function padStep(dt) {
+    const was = Pad.on, on = Pad.poll(), map = Atlas.open, root = map ? $('atlas') : !$('shade').hidden ? $('card') : state === 'menu' ? $('menu') : null;
+    if (padLive) if (padLive.is.isConnected && !$('shade').hidden) padLive.show(); else { padLive = null; }
+    if (on !== was) { document.body.classList.toggle('padded', on); Atlas.aim(on ? B('main') : '', `${B('more')} and ${B('less')} zoom, ${B('gear')} removes the last one, ${B('brake')} closes the map.`); if (on) { Sound.wake(); if (state === 'fly' && !map) say(Pad.known ? `Controller ready. ${B('pause')} pauses and shows the buttons.` : 'Controller found. Open Controller on the first menu to set up its buttons.', 4); } }
+    padHold -= dt; if (root !== padRoot) { if (!padRoot && root === $('card')) padHold = .6; padRoot = root; } // buttons still being pressed from the flight must not choose something on a card
+    look.pad = false; if (!on) return Pad.menu($('menu'), dt); if (Pad.hit('main')) Sound.wake();
+    if (map) return Atlas.steer(dt, Pad);
+    if (root) {
+      if (padHold > 0) return; if (Pad.hit('pause') && !Pad.listening) { if (root === $('menu')) return $('fly').click(); if ($('cTitle').textContent === 'Paused') return fly(); }
+      return Pad.menu(root, dt, root === $('menu') ? null : () => { if ($('cTitle').textContent === 'Paused') fly(); else if (state === 'menu') $('cBtns').lastChild?.click(); });
+    }
+    if (Pad.hit('pause')) return pause(); if (s.crashed) return;
+    if (Pad.hit('view')) nextCam(); if (Pad.hit('map') && !duel) return openMap(); if (Pad.hit('gear')) gear(); if (Pad.hit('main') && !armed()) pilot();
+    for (const [id, k, d] of [['up', 'alt', 1], ['down', 'alt', -1], ['left', 'hdg', -1], ['right', 'hdg', 1]]) {
+      if (Pad.v(id) < .5) { apRep[id] = 0; continue; } const first = Pad.hit(id);
+      if (ap) { if (first) apRep[id] = .42; else if ((apRep[id] -= dt) > 0) continue; else apRep[id] = .11; AP.nudge(ap, K(), k, d); apShow(); }
+      else if (first && k === 'alt') { flap(-d); if (K().lift[2]) say(FL[s.flap], 1.5); }
+      else if (first && cfg.hands === 'direct') { s.trim = clamp(s.trim + d * .02, -.4, .4); say(`Trim ${d > 0 ? 'nose up' : 'nose down'}`, 1); }
+    }
+    const x = Pad.v('lookX'), y = Pad.v('lookY'); if (Math.hypot(x, y) > .18) { const k = 1 - Math.exp(-dt * 9); look.pad = true; look.yaw += (-x * 2.7 - look.yaw) * k; look.pitch += ((camMode === 1 ? -y : y) * 1.1 - look.pitch) * k; }
+  }
+  addEventListener('gamepaddisconnected', e => { if (Pad.on && !(Pad.poll(), Pad.here)) { document.body.classList.remove('padded'); Atlas.aim(''); if (state === 'fly') { pause(); $('cBody').prepend(el('p', { textContent: 'The controller disconnected. Turn it back on and press a button, or carry on without it.' })); } } });
+  const byHand = () => { if (!Pad.on || Pad.pressed()) return; Pad.off(); document.body.classList.remove('padded'); Atlas.aim(''); }; addEventListener('keydown', byHand, true); addEventListener('pointerdown', byHand, true);
+  // Nobody touches the screen with a controller or the autopilot, so ask the phone not to go to sleep in flight
+  let waking = false; async function stayAwake() {
+    const want = state === 'fly' && !document.hidden; if (waking || !navigator.wakeLock || want === !!awake) return; waking = true;
+    try { if (want) { const w = awake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (awake === w) awake = null; }); } else { const w = awake; awake = null; await w.release(); } } catch { setTimeout(() => { waking = false; }, 20000); return; } waking = false;
+  }
+
   $('bWho').onclick = () => openPilot(); $('bScores').onclick = () => openScores(cfg.mode);
   // ---------- multiplayer rooms ----------
   const KIND = { fly: 'Fly together', fight: 'Dogfight' }; let lastArena = null;
@@ -319,16 +369,21 @@
   $('bSound').onclick = () => { $('bSound').textContent = Sound.toggle() ? 'Sound on' : 'Sound off'; };
   for (const b of document.querySelectorAll('#btns button,#levers button')) b.tabIndex = -1;
 
+  let leverWas = -1, padDrew = false;
   function readInput(dt) {
     const k = (a, b) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0), sgn = cfg.pull === 'down' ? 1 : -1;
     let x = k('ArrowRight', 'ArrowLeft'), y = k('ArrowDown', 'ArrowUp') * sgn, r = k('KeyD', 'KeyA'), br = held.has(armed() ? 'KeyB' : 'Space') || brakeBtn; inp.fire = armed() && (held.has('Space') || fireBtn);
-    let pad; try { pad = [...navigator.getGamepads()].find(Boolean); } catch { }
-    if (pad) { const d = v => Math.abs(v) < .12 ? 0 : v; x += d(pad.axes[0] || 0); y += d(pad.axes[1] || 0) * sgn; r += d(pad.axes[2] || 0); br ||= pad.buttons[armed() ? 1 : 0]?.pressed; inp.fire ||= armed() && !!pad.buttons[0]?.pressed; const q = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); }
+    let gx = 0, gy = 0; // the controller's stick steers just like a thumb on the screen
+    if (Pad.on && state === 'fly' && !Atlas.open) {
+      gx = Pad.v('roll'); gy = Pad.v('pitch'); r += Pad.v('yawR') - Pad.v('yawL'); br ||= Pad.v('brake') > .4; inp.fire ||= armed() && Pad.v('main') > .4;
+      const q = Pad.v('more') - Pad.v('less'), l = Pad.lever(); if (Math.abs(q) > .05) setThr(s.thr + q * dt * .6); if (l != null) { if (Math.abs(l - leverWas) > .012) { leverWas = l; setThr(l < .02 ? 0 : l > .98 ? 1 : l); } } else leverWas = -1;
+      if (!rud) { const R = ($('rud').clientWidth - 40) / 2; rk.style.transform = `translateX(${clamp(r, -1, 1) * R}px)`; } knob.style.transform = `translate(${gx * 29}%,${gy * 29}%)`; padDrew = true;
+    } else if (padDrew) { padDrew = false; rk.style.transform = knob.style.transform = ''; }
     const soft = v => Math.sign(v) * Math.abs(v) ** 1.5; // finer control near the centre
-    const analog = stick.x || stick.y;
+    const analog = stick.x || stick.y || Math.hypot(gx, gy) > .1; gx = clamp(stick.x + gx, -1, 1); gy = clamp(stick.y + gy, -1, 1);
     // A thumb never rests exactly in the middle, and slides up or down a little as it steers: ignore that, or the nose creeps
     const dead = (v, d) => Math.sign(v) * Math.max(Math.abs(v) - d, 0) / (1 - d);
-    x = clamp(x + soft(dead(stick.x, .05)), -1, 1); y = clamp(y + soft(dead(stick.y, .14 + .12 * Math.abs(stick.x))) * sgn, -1, 1);
+    x = clamp(x + soft(dead(gx, Pad.on ? .1 : .05)), -1, 1); y = clamp(y + soft(dead(gy, .14 + .12 * Math.abs(gx))) * sgn, -1, 1);
     hands.x = x; hands.y = y;
     const go = (a, b, up) => a + clamp(b - a, -dt * up, dt * up), rate = analog ? 9 : 2.8;
     inp.x = go(inp.x, x, x ? rate : 5); inp.y = go(inp.y, y, y ? rate : 5); r = clamp(r + rud, -1, 1); inp.r = go(inp.r, r, 3.5);
@@ -399,9 +454,10 @@
     }
     function burst(f, len, v) { if (!ac) return; const n = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); n.buffer = buf; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 1.2; g.gain.setValueAtTime(v, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + len); n.connect(b); b.connect(g); g.connect(out); n.start(); n.stop(ac.currentTime + len); }
     function chime(up) { if (!ac) return; [0, 1, 2].forEach(i => { const o = ac.createOscillator(), g = ac.createGain(), q = ac.currentTime + i * .08; o.frequency.value = up * [1, 1.25, 1.5][i]; g.gain.setValueAtTime(0, q); g.gain.linearRampToValueAtTime(.18, q + .01); g.gain.exponentialRampToValueAtTime(.001, q + .5); o.connect(g); g.connect(out); o.start(q); o.stop(q + .5); }); }
-    return { start, tick, burst, chime, toggle() { on = !on; store.set('sound', on); if (out) out.gain.value = on ? .5 : 0; return on; }, get on() { return on; } };
+    const wake = () => { if (ac && ac.state !== 'running') ac.resume().catch(() => { }); };
+    return { start, wake, tick, burst, chime, toggle() { on = !on; store.set('sound', on); if (out) out.gain.value = on ? .5 : 0; return on; }, get on() { return on; } };
   })();
-  $('bSound').textContent = Sound.on ? 'Sound on' : 'Sound off';
+  addEventListener('pointerdown', Sound.wake); addEventListener('keydown', Sound.wake); $('bSound').textContent = Sound.on ? 'Sound on' : 'Sound off';
 
   // ---------- cameras ----------
   let camQ = null, flyby = null, acc = 0; const CAMS = ['Chase', 'Cockpit', 'Fly-by'];
@@ -409,7 +465,7 @@
   const V = (a) => new THREE.Vector3(...a), Y = V([0, 1, 0]), X = V([1, 0, 0]);
   function camera(dt) {
     const p = V(s.p), q = new THREE.Quaternion(...s.q), cockpit = camMode === 1 && state !== 'menu';
-    if (!look.hold && state !== 'menu') { const k = Math.exp(-dt * (cockpit ? 3 : 1.2)); look.yaw *= k; look.pitch *= k; }
+    if (!look.hold && !look.pad && state !== 'menu') { const k = Math.exp(-dt * (cockpit ? 3 : 1.2)); look.yaw *= k; look.pitch *= k; }
     const lookQ = new THREE.Quaternion().setFromAxisAngle(Y, look.yaw).multiply(new THREE.Quaternion().setFromAxisAngle(X, -look.pitch));
     const tall = cam.aspect < 1;
     let fov = tall ? 68 : 56, near = 1;
@@ -440,41 +496,41 @@
   const say = (m, sec = 4) => { sayTxt = m; sayT = sec; };
   function hint(m, warn) { const h = $('hint'); if (h.textContent !== m) h.textContent = m; h.hidden = !m; h.classList.toggle('warn', !!warn); }
   const time = v => `${Math.floor(v / 60)}:${(v % 60).toFixed(1).padStart(4, '0')}`;
-  const climbDo = () => cfg.pull === 'down' ? (touch ? 'pull the stick down' : 'hold ↓') : (touch ? 'push the stick up' : 'hold ↑');
+  const climbDo = () => cfg.pull === 'down' ? how('pull the stick down', 'hold ↓', 'pull the stick down') : how('push the stick up', 'hold ↑', 'push the stick up');
   function coaching() {
     if (camp && !duel) {
       const q = Campaign.step(camp), g = q?.do === 'land' && fields.find(f => f.id === q.at && !f.twin); if (!q) return '';
-      if (!(s.ground && !flown) && camp.since < 9) return q.say; if (s.ground && flown) return s.ias > 3 && !s.water ? (touch ? 'Down. Throttle to zero and hold Brake.' : 'Down. Throttle to zero (S) and hold Space.') : '';
+      if (!(s.ground && !flown) && camp.since < 9) return q.say; if (s.ground && flown) return s.ias > 3 && !s.water ? how('Down. Throttle to zero and hold Brake.', 'Down. Throttle to zero (S) and hold Space.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}.`) : '';
       if (g && g.c === World.chart) { const l = World.local(g, s.p[0], s.p[2]), d = Math.hypot(l.along, l.across) - g.len / 2, far = K().vref / 33; if (s.agl < 14 && d < 400) return `Throttle to zero, then gently ${climbDo()} to settle.`; if (d < 2600 * far && d > 300) return `${runway(g)}, heading ${face(g.hdg)}. Come in at about ${knots(K().vref)} knots.${folds() && !s.gearDown && !g.water ? ' Gear down.' : ''}${K().lift[2] && s.flap < 3 && d < 1800 * far ? ' Full flaps.' : ''}`; }
       if (flown || !s.ground) return camp.T < 25 && camp.i === 0 && s.agl < 45 ? 'Hold a gentle climb.' : '';
     }
     if (cfg.mode === 'circuit') {
-      if (!flown) return s.ground && s.thr < .9 ? (touch ? 'Slide the throttle all the way up.' : 'Hold W for full throttle.') : s.ias < K().vr ? `Hold the centreline. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
-      if (lastTouch) return s.ias > 3 ? (touch ? 'Down. Throttle to zero and hold Brake, or full throttle to go round again.' : 'Down. Throttle to zero (S) and hold Space, or full throttle to go round again.') : '';
+      if (!flown) return s.ground && s.thr < .9 ? how('Slide the throttle all the way up.', 'Hold W for full throttle.', `Hold ${B('more')} for full throttle.`) : s.ias < K().vr ? `Hold the centreline. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
+      if (lastTouch) return s.ias > 3 ? how('Down. Throttle to zero and hold Brake, or full throttle to go round again.', 'Down. Throttle to zero (S) and hold Space, or full throttle to go round again.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}, or full throttle to go round again.`) : '';
       if (ringAt === 0) return 'Climb straight ahead through the red gate.';
       if (ringAt < 3) return `Follow the gates round. Ease the throttle to about ${K().level} as you level off.`;
       if (ringAt === 3) return `Throttle to about ${K().down}${K().lift[2] && s.flap < 1 ? ' and lower the first stage of flap' : ''}.`;
       if (ringAt < 6) return `Line up with the runway, slowing to ${knots(K().vref)} knots.${K().lift[2] && s.flap < 2 ? ' More flap now.' : ''}`;
       return s.agl < 14 ? `Throttle to zero, then gently ${climbDo()} to settle.` : K().lift[2] && s.flap < 3 ? 'Full flaps. Aim for the near end of the runway.' : 'Two white and two red lights beside the runway: right slope.';
     }
-    const f = field(), thr = touch ? 'Slide the throttle' : 'Hold W for';
+    const f = field(), thr = how('Slide the throttle all the way up.', 'Hold W for full throttle.', `Hold ${B('more')} for full throttle.`);
     if (cfg.mode === 'land') {
       const d = Math.hypot(s.p[0] - f.x, s.p[2] - f.z) - f.len / 2;
-      if (lastTouch) return s.ias > 3 ? (touch ? 'Down. Throttle to zero and hold Brake.' : 'Down. Throttle to zero (S) and hold Space.') : '';
+      if (lastTouch) return s.ias > 3 ? how('Down. Throttle to zero and hold Brake.', 'Down. Throttle to zero (S) and hold Space.', `Down. Throttle to zero (${B('less')}) and hold ${B('brake')}.`) : '';
       const far = K().vref / 33;
       if (d > 2450 * far) return `${runway(f)}: fly heading ${face(f.hdg)} until the numbers are ahead of you.`;
       if (d > 2150 * far) return `Aim for the near end of the runway. Keep about ${knots(K().vref)} knots with the throttle.`;
       if (d > 1300 * far) return `Four lights beside the runway: two white and two red is the right slope.${K().lift[2] && s.flap < 3 ? ' Lower full flaps now.' : ''}`;
       if (s.agl < 14 && d < 400) return `Throttle to zero, then gently ${climbDo()} to settle.`; return '';
     }
-    if (duel) return duel.him <= 0 ? '' : t < 9 ? 'Chase the red marker. Aim the cross at the yellow ring and hold ' + (touch ? 'Fire.' : 'Space.') : duel.range > 2500 ? 'Turn back towards the red marker.' : '';
-    if (arena) return t < 8 ? `Aim the cross at the yellow ring and hold ${touch ? 'Fire' : 'Space'}. You cannot be hit for the first few seconds.` : !crew.length ? 'Nobody else is here yet. Pause to invite someone.' : '';
+    if (duel) return duel.him <= 0 ? '' : t < 9 ? 'Chase the red marker. Aim the cross at the yellow ring and hold ' + how('Fire', 'Space', B('main')) + '.' : duel.range > 2500 ? 'Turn back towards the red marker.' : '';
+    if (arena) return t < 8 ? `Aim the cross at the yellow ring and hold ${how('Fire', 'Space', B('main'))}. You cannot be hit for the first few seconds.` : !crew.length ? 'Nobody else is here yet. Pause to invite someone.' : '';
     if (cfg.mode === 'rings') return ringAt === 0 && t < 9 ? 'Fly through the red ring. The clock starts there.' : '';
-    if (cfg.start === 'air') return t < 7 ? `${touch ? 'Right thumb steers, left thumb sets power.' : 'Arrow keys steer, W and S set power.'} Go anywhere.` : '';
+    if (cfg.start === 'air') return t < 7 ? `${how('Right thumb steers, left thumb sets power.', 'Arrow keys steer, W and S set power.', `The left stick steers, ${B('more')} and ${B('less')} set power.`)} Go anywhere.` : '';
     if (coach === 0 && s.agl > 45) { coach = 1; clock = t; }
     if (coach === 1) return t - clock < 9 ? `You are flying. Ease the throttle to about ${Math.round(K().air * 100)} and explore, or land at another airfield on the map.` : '';
     if (s.ground && s.thr < .9 && !flown && t < 7 && coach < 2) { const rev = Math.cos(s.hdg - f.hdg * Math.PI / 180) < 0; return `${f.name}, ${f.water ? 'water lane' : 'runway'} ${rev ? f.back : f.num}. Take off on heading ${face(f.hdg + (rev ? 180 : 0))}.`; }
-    if (s.ground && s.thr < .9 && !flown) return thr + (touch ? ' all the way up.' : ' full throttle.');
+    if (s.ground && s.thr < .9 && !flown) return thr;
     if (s.ground && !flown) return s.ias < K().vr ? `Keep straight. Lift off at ${knots(K().vr)} knots.` : `Now ${climbDo()} to lift off.`;
     return s.agl < 45 && !flown ? 'Hold a gentle climb.' : '';
   }
@@ -495,7 +551,7 @@
     const F = duel, ev = Dogfight.step(F, s, inp.fire && !s.crashed, dt, { height }), foe = F.foe;
     if (ev.shot) Sound.burst(700, .09, .5); if (ev.foeShot) Sound.burst(420, .09, .22);
     if (ev.hit) { Sound.burst(2600, .08, .3); Scene3.puff(...ev.hit, { spread: 5, vx: foe.v[0], up: foe.v[1], vz: foe.v[2], size: 1.4, grow: 5, life: .35, a: .9, c: [1, .8, .4] }); }
-    if (ev.hurt) { Sound.burst(240, .2, .9); say('You are being hit. Turn hard.', 1); }
+    if (ev.hurt) { Pad.buzz(.6, 180); Sound.burst(240, .2, .9); say('You are being hit. Turn hard.', 1); }
     if (ev.won) { boom(foe.p, foe.v); Sound.burst(120, 1.3, .9); Sound.chime(660); say('Got them!', 3); }
     if (ev.lost && !s.crashed) { s.crashed = ev.lost; boom(s.p, s.v); }
     if ((smoke -= dt) < 0) { smoke = .05; for (const [hp, q] of [[F.him, foe], [F.me, s]]) if (hp < 50 && !q.crashed) Scene3.puff(...q.p, { spread: 1, size: 1.6, grow: 3, life: 1.5, a: .2 + (50 - hp) * .009, c: hp < 25 ? [.12, .11, .11] : [.5, .5, .5] }); }
@@ -559,14 +615,14 @@
     const f = field(); extras(); if (duel && fight(dt)) return;
     if (s.agl > 6) { flown = true; if (lastTouch && s.agl > 6) { lastTouch = null; } s.touch = null; }
     if (s.touch && flown && !s.touch.seen) {
-      s.touch.seen = true; bounces++; Sound.burst(1500, .35, .35); for (let i = 0; i < 14; i++) Scene3.puff(s.p[0], s.p[1] - K().h + .15, s.p[2], { spread: 1.5, size: .8, grow: 2.6, life: 1.3, a: .4, c: [.82, .8, .78] });
+      s.touch.seen = true; bounces++; Pad.buzz(clamp(-s.touch.vs / 4, .15, .9), 160); Sound.burst(1500, .35, .35); for (let i = 0; i < 14; i++) Scene3.puff(s.p[0], s.p[1] - K().h + .15, s.p[2], { spread: 1.5, size: .8, grow: 2.6, life: 1.3, a: .4, c: [.82, .8, .78] });
       const vs = Math.round(-s.touch.vs * 197); lastTouch ||= { ...s.touch }; say(`Touchdown at ${vs} ft/min${vs < 150 ? '. Beautiful.' : vs < 350 ? '. Good.' : '. Firm.'}`, 4);
     }
     if (s.crashed && !endT) {
-      endT = t + 1.8; Sound.burst(s.crashed === 'water' ? 500 : 160, 1.4, .9); const w = s.crashed === 'water';
+      endT = t + 1.8; Pad.buzz(1, 500); Sound.burst(s.crashed === 'water' ? 500 : 160, 1.4, .9); const w = s.crashed === 'water';
       for (let i = 0; i < 70; i++) Scene3.puff(s.p[0], s.p[1], s.p[2], w ? { spread: 11, up: 12 + Math.random() * 14, fall: 14, size: 2, grow: 3, life: 2.4, a: .75, c: [.92, .97, 1] } : { spread: 8, up: 3 + Math.random() * 8, size: 2.5, grow: 5, life: 3.2, a: .5, c: i % 3 ? [.24, .22, .21] : [.6, .5, .4] });
     }
-    if (s.crashed) { if (t > endT) { if (arena) { const by = Net.peers.get(arena.by); again(); return say(by ? `${by.n} shot you down. Back in the fight.` : 'Back in the fight.', 3); } const [a, b] = s.crashed === 'ground' && folds() && !s.keepUp && s.gear < .9 && s.vs > -8 && Math.abs(s.bank) < .3 ? ['Landed with the gear up', `Lower the landing gear before you touch down: ${touch ? 'tap the Gear button' : 'press G'}. It takes two seconds.`] : WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], out()]); } return; }
+    if (s.crashed) { if (t > endT) { if (arena) { const by = Net.peers.get(arena.by); again(); return say(by ? `${by.n} shot you down. Back in the fight.` : 'Back in the fight.', 3); } const [a, b] = s.crashed === 'ground' && folds() && !s.keepUp && s.gear < .9 && s.vs > -8 && Math.abs(s.bank) < .3 ? ['Landed with the gear up', `Lower the landing gear before you touch down: ${how('tap the Gear button', 'press G', 'press ' + B('gear'))}. It takes two seconds.`] : WHY[s.crashed]; card(a, `<p>${b}</p>`, [['Try again', again], out()]); } return; }
     if (camp && !duel && mission(dt, before)) return;
 
     if (cfg.mode === 'circuit') {
@@ -610,8 +666,8 @@
   }
 
   function overlay() {
-    let m = coaching(), warn = false; if (ap?.over && s.vs > 1) m = 'Autopilot is climbing over high ground.'; else if (ap?.slow) m = 'Autopilot is slowing down to turn onto the waypoint.'; if (!s.ground && s.gearDown && folds() && s.vs > 1 && s.agl > 25 && s.agl < 300 && s.thr > .5) m = `Raise the landing gear: ${touch ? 'tap Gear' : 'press G'}.`; if (sayT > 0) m = sayTxt;
-    const up = gearWarning(); if (up) { m = `Landing gear is up. ${touch ? 'Tap Gear' : 'Press G'} to lower it.`; warn = true; if (!gearHorn) Sound.chime(300); } gearHorn = up;
+    let m = coaching(), warn = false; if (ap?.over && s.vs > 1) m = 'Autopilot is climbing over high ground.'; else if (ap?.slow) m = 'Autopilot is slowing down to turn onto the waypoint.'; if (!s.ground && s.gearDown && folds() && s.vs > 1 && s.agl > 25 && s.agl < 300 && s.thr > .5) m = `Raise the landing gear: ${how('tap Gear', 'press G', 'press ' + B('gear'))}.`; if (sayT > 0) m = sayTxt;
+    const up = gearWarning(); if (up) { m = `Landing gear is up. ${how('Tap Gear', 'Press G', 'Press ' + B('gear'))} to lower it.`; warn = true; if (!gearHorn) Sound.chime(300); } gearHorn = up;
     if (ap?.wall) { m = 'High ground ahead. Take over and turn away.'; warn = true; }
     if (s.stall) { m = 'Stall: lower the nose'; warn = true; } else if (!s.ground && s.vs < -9 && s.agl < Math.max(90, -s.vs * 5) && !s.crashed) { m = 'Pull up'; warn = true; }
     hint(s.crashed ? '' : m, warn);
@@ -685,7 +741,7 @@
   const mapGoal = th => th;
   function draw(dt) { camera(dt); Scene3.others(crew, dt); if (arena) Scene3.tracers(arena.shots, cam.position); if (duel) { Scene3.poseFoe(duel.foe, dt); Scene3.tracers(duel.shots, cam.position); } Scene3.update(s, cam, dt, wind, camMode === 1 && state !== 'menu' && !s.crashed); renderer.render(Scene3.scene, cam); }
   function frame(now) {
-    requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = clamp(raw, 0, .1); last = now;
+    requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = clamp(raw, 0, .1); last = now; padStep(dt); stayAwake();
     if (Atlas.open) { Atlas.draw(); if (state === 'fly' && Net.room) advance(dt); return Sound.tick(state === 'fly' && !!Net.room); }
     if (state !== 'card' || Net.room) { advance(dt); if (state === 'fly') overlay(); } draw(state === 'card' && !Net.room ? 0 : dt); Sound.tick(state === 'fly');
     if (raw < .2) { slow += raw; if (++frames === 50) { if (slow / 50 > .024 && scale > .55) { scale *= .85; layout(); } frames = slow = 0; } } // trade sharpness for a steady frame rate
@@ -701,6 +757,6 @@
   // Say what went wrong on screen, since most players cannot open a console
   addEventListener('error', e => { if (e.message && e.message !== 'Script error.') { $('hint').hidden = false; $('lead').textContent = $('hint').textContent = 'Something broke: ' + e.message + ' (' + String(e.filename).split('/').pop().slice(0, 30) + ':' + e.lineno + ', ' + cfg.craft + ')'; } });
   const start = d => boot(d ?? {});
-  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get gl() { return renderer; }, get camMode() { return camMode; }, get camp() { return camp; }, launch: id => launch(Campaign.LIST.find(m => m.id === id)), get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; }, look: (y, p) => { look.yaw = y; look.pitch = p; } };
+  layout(); window.simTest = { get course() { return course; }, advance, draw, overlay, render: () => renderer.render(Scene3.scene, cam), get gl() { return renderer; }, get camMode() { return camMode; }, padStep, get looking() { return look; }, get inp() { return inp; }, get ap() { return ap; }, get state() { return state; }, get cfg() { return cfg; }, get camp() { return camp; }, launch: id => launch(Campaign.LIST.find(m => m.id === id)), get s() { return s; }, get duel() { return duel; }, get arena() { return arena; }, get crew() { return crew; }, get cam() { return cam; }, look: (y, p) => { look.yaw = y; look.pitch = p; } };
   setTimeout(() => window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data), 30);
 }
