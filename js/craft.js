@@ -10,6 +10,8 @@
 //  damper: in Direct handling a computer steadies it, as the real one had; the number is its quickest roll in radians per second
 //  loops: with Direct handling a full pull at speed stops short of the stall
 //  run: the shortest runway it can use, in metres
+//  glider: no engines. The throttle works the speed brake instead, and the flight computer keeps it flying in air too thin for its wings.
+//  hot: how much further it may hold its nose up at many times the speed of sound, in radians. rates: roll, pull and push rates in Direct handling
 //  floats: where the hull or floats meet the water, wl: height of the centre of mass when afloat, both for seaplanes
 const Craft = (() => {
   const legs = (M, x, y, zm, zn, main = .87) => { // springs that settle about 10 cm under the aircraft's own weight
@@ -115,6 +117,17 @@ const Craft = (() => {
       hand: { bank: .85, p: .8, q: .22, up: .5, al: .27, slow: 82 },
       vr: 105, vref: 95, cruise: 180, level: 46, down: 42, air: .5, vGear: 145, cam: 46, gate: 3, loop: 4.4, eye: [0, 1.02, -15], snd: 'jet', pitchHz: .85,
       dial: { max: 700, step: 50, lab: [100, 300, 500], green: [165, 530], amber: [530, 585], red: [585, 700], climb: 30 }
+    },
+    shuttle: {
+      name: 'Space Shuttle', about: 'Space Shuttle: home from orbit with no engines and one chance to land. The computer flies the first part, or take the stick yourself. The throttle is the speed brake: open it to slow down.',
+      ceil: 90000, thin: 1, glider: 1, M: 95000, S: 250, B: 23.8, C: 12, I: [8.5e6, 9e6, 1.15e6], aS: .8, top: 1.3, h: 4.1, base: 17.1, side: .5, sched: 1, fbw: 1, jet: 1, run: 2600,
+      lift: [.07, 2.7, 0], drag: [.07, .2, 0, .022, .1], wave: .04, hot: .38, rates: [.9, .3, .2], gmax: 2.5,
+      push: () => 0, spool: 3, stop: 4.2, takeoffFlap: 0,
+      pitch: [0, .1, 4, .25], roll: [.3, .045], yaw: [.1, .28, .05],
+      wheels: legs(95000, 3.45, -4.2, 2.6, -14.5, .85), hull: [[-11.8, -1.9, 9], [11.8, -1.9, 9], [0, -.6, -19.5], [0, -2.3, 0], [0, 2.6, 0], [0, 10, 15.5]], tail: [0, -1.3, 13.8],
+      hand: { bank: .95, p: .6, q: .22, up: .5, al: .3, slow: 88 },
+      vr: 105, vref: 103, cruise: 154, level: 0, down: 0, air: 0, vGear: 160, cam: 58, gate: 5, loop: 4.4, eye: [0, 1.62, -14.9], snd: 'glide', pitchHz: 1,
+      dial: { max: 500, step: 50, lab: [100, 200, 300, 400], green: [185, 320], amber: [320, 400], red: [400, 500], climb: 30 }
     }
   };
 })();

@@ -9,13 +9,14 @@
 <meta name="apple-mobile-web-app-title" content="Flight sim">
 <meta name="theme-color" content="#0c3442">
 <title>Island flight sim</title>
-<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, stunt biplane, airliner, two jumbo jets, an F-22, an SR-71 Blackbird or seaplanes over a round planet with continents, islands and polar ice. Tour freely with waypoints on a globe map, race through rings and canyons, visit military bases, score a landing, fly a circuit, or dogfight the computer. Share scores by link. Touch, keyboard and gamepad controls, head-up display, full screen, day and night. Also: airplane game, fighter jet simulator. Campaign with missions that unlock aircraft, and an autopilot.">
+<meta name="claude:search" content="A 3D flight simulator game in the browser, made for phones and computers. Fly a trainer, stunt biplane, airliner, two jumbo jets, an F-22, an SR-71 or seaplanes, or land the Space Shuttle from orbit, over a round planet with continents, islands and polar ice. Tour freely with waypoints on a globe map, race through rings and canyons, visit military bases, score a landing, fly a circuit, or dogfight the computer. Share scores by link. Touch, keyboard and gamepad controls, head-up display, full screen, day and night. Campaign with missions that unlock aircraft, and an autopilot.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=5f11186a">
+<link rel="stylesheet" href="style.css?v=858fb7c2">
 </head>
 <body class="in-menu">
 <main id="view">
   <canvas id="gl" aria-label="View from the aircraft"></canvas>
+  <canvas id="glass" aria-hidden="true" hidden></canvas>
   <div id="sight" hidden></div><div id="pip" hidden></div>
   <div id="marker" hidden><i></i><span></span></div>
   <div id="top">
@@ -37,7 +38,7 @@
 </section>
 <form id="menu">
   <h1>Island flight sim</h1>
-  <p id="lead">Nine aircraft, five canyons and a whole planet to explore.</p>
+  <p id="lead">Ten aircraft, five canyons and a whole planet to explore.</p>
   <button id="mFull" type="button" hidden>Full screen</button>
   <div id="who"><button id="bWho" type="button">Add your name</button><button id="bScores" type="button">Scores</button><button id="bPad" type="button">Controller</button></div>
   <button id="bCamp" type="button"><b>Campaign</b><span></span></button>
@@ -55,22 +56,23 @@
 <div id="shade" hidden><div id="card" role="dialog" aria-labelledby="cTitle"><h2 id="cTitle"></h2><div id="cBody"></div><div id="cBtns"></div></div></div>
 <script src="js/three.min.js?v=d3e51b93"></script>
 <script src="js/terrain.js?v=52ef949d"></script>
-<script src="js/craft.js?v=f9a20847"></script>
-<script src="js/flight.js?v=09f0e62b"></script>
+<script src="js/craft.js?v=870a4503"></script>
+<script src="js/flight.js?v=df720584"></script>
 <script src="js/autopilot.js?v=4eab3d51"></script>
-<script src="js/dogfight.js?v=c944a75f"></script>
+<script src="js/entry.js?v=73243895"></script>
+<script src="js/dogfight.js?v=d419ca81"></script>
 <script src="js/campaign.js?v=500c702a"></script>
 <script src="js/online.js?v=b495fac4"></script>
 <script src="js/arena.js?v=646ad75a"></script>
-<script src="js/scores.js?v=b3db01ee"></script>
+<script src="js/scores.js?v=ac84a102"></script>
 <script src="js/net.js?v=5fa829e2"></script>
-<script src="js/cockpit.js?v=62a0e8e0"></script>
-<script src="js/models.js?v=314211c4"></script>
-<script src="js/scene.js?v=7580d94e"></script>
-<script src="js/hud.js?v=d5376376"></script>
+<script src="js/cockpit.js?v=1e443ba0"></script>
+<script src="js/models.js?v=59f2d538"></script>
+<script src="js/scene.js?v=c44c4236"></script>
+<script src="js/hud.js?v=b9aa1034"></script>
 <script src="js/planet.js?v=a7ca3a6b"></script>
 <script src="js/atlas.js?v=1620eaa0"></script>
 <script src="js/pad.js?v=3863e1ee"></script>
-<script src="js/main.js?v=2061aaa8"></script>
+<script src="js/main.js?v=94c8ee85"></script>
 </body>
 </html>

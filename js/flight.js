@@ -3,13 +3,16 @@
 const Flight = (() => {
   const Hangar = typeof Craft !== 'undefined' ? Craft : require('./craft.js');
   const G = 9.81;
-  // The standard atmosphere, up to 47 km: air density and the speed of sound at a height in metres
+  // The standard atmosphere, up to 86 km: air density and the speed of sound at a height in metres
   function air(h) {
-    h = clamp(h, 0, 47000); let T, P;
+    h = clamp(h, 0, 86000); let T, P;
     if (h < 11000) { T = 288.15 - .0065 * h; P = 101325 * Math.pow(T / 288.15, 5.2559); }
     else if (h < 20000) { T = 216.65; P = 22632 * Math.exp(-(h - 11000) / 6341.6); }
     else if (h < 32000) { T = 216.65 + .001 * (h - 20000); P = 5474.9 * Math.pow(T / 216.65, -34.163); }
-    else { T = 228.65 + .0028 * (h - 32000); P = 868.02 * Math.pow(T / 228.65, -12.201); }
+    else if (h < 47000) { T = 228.65 + .0028 * (h - 32000); P = 868.02 * Math.pow(T / 228.65, -12.201); }
+    else if (h < 51000) { T = 270.65; P = 110.91 * Math.exp(-(h - 47000) / 7922); }
+    else if (h < 71000) { T = 270.65 - .0028 * (h - 51000); P = 66.94 * Math.pow(T / 270.65, 12.201); }
+    else { T = 214.65 - .002 * (h - 71000); P = 3.956 * Math.pow(T / 214.65, 17.082); }
     return { rho: P / (287.05 * T), sound: Math.sqrt(401.87 * T) };
   }
   // Engines breathe the same air: they lose power as it thins (`thin` says how quickly) and as the aircraft nears its top Mach number.
@@ -34,7 +37,7 @@ const Flight = (() => {
     const K = Hangar[craft], h = hdg * Math.PI / 180, al = speed && K.sched ? clamp((K.M * G / (.5 * air(y).rho * speed * speed * K.S) - K.lift[0] - flap / 3 * K.lift[2]) / K.lift[1], -.05, .3) : 0,
       sit = (speed ? al : K.sit || 0) / 2, q = mul([0, Math.sin(-h / 2), 0, Math.cos(h / 2)], [Math.sin(sit), 0, 0, Math.cos(sit)]);
     return {
-      craft, gear: speed && (K.vGear || K.floats) ? 0 : 1, gearDown: !(speed && (K.vGear || K.floats)), air: 0, mach: 0,
+      craft, gear: speed && (K.vGear || K.floats) ? 0 : 1, gearDown: !(speed && (K.vGear || K.floats)), air: 0, mach: 0, heat: 0,
       p: [x, y, z], q, v: [Math.sin(h) * speed, 0, -Math.cos(h) * speed], w: [0, 0, 0],
       thr, rpm: thr, flap, flapPos: flap, trim: 0, hold: 0, line: h, bias: 0,
       ctl: { x: 0, y: 0, r: 0 }, ground: false, crashed: null, touch: null,
@@ -52,30 +55,38 @@ const Flight = (() => {
   }
   // The steepest climb that still levels off at the aircraft's ceiling
   const headroom = (s, V) => clamp((Hangar[s.craft].ceil - s.p[1]) / (Math.max(V, 25) * 14), -.05, 9);
+  // At orbital speeds the planet curves away almost as fast as you fall, so there is less weight for the wings to carry
+  const RADIUS = 200000, weight = (K, s) => K.glider ? G - (s.v[0] * s.v[0] + s.v[2] * s.v[2]) / (RADIUS + s.p[1]) : G;
+  // The most the wing may be angled to the airflow: a returning spaceship comes in with its belly to the wind
+  const nose = (K, s) => K.hand.al + (K.hot || 0) * clamp((s.mach - 1) / 1.5, 0, 1);
   // The faster the jet, the more one touch of the stick would do. Above 300 m/s ask for less, so it feels the same at Mach 3 as at 400 knots
   const calmer = (K, V) => K.mach ? clamp(300 / Math.max(V, 1), .33, 1) : 1;
   const YAWBANK = .1; // with assistance, rudder also leans the wings a little so the turn carries on
-  function computer(s, inp, dt, env, K, { sky, V, Ve, Vd, Q, push, al, be, pr, qr, rr }) { // sky: which way is up, as the aircraft sees it
+  function computer(s, inp, dt, env, K, { sky, G, V, Ve, Vd, Q, push, al, be, pr, qr, rr }) { // sky: which way is up, as the aircraft sees it
     const { hand, M, S, lift, top } = K, U = Math.max(V, 25), calm = calmer(K, V);
     // Bank of the flight path, not of the nose: with the nose 30 degrees high the two differ a lot, and steering by the nose spirals upwards
     const mu = Math.atan2(-sky[0], sky[1] * Math.cos(al) - sky[2] * Math.sin(al)), cb = Math.cos(mu), sb = Math.sin(mu);
     const fl = s.flapPos / 3 * lift[2], bend = Math.tanh((lift[0] + lift[1] * al + fl) / top), slope = Math.max(Q, 60) * S * lift[1] * Math.max(1 - bend * bend, .3) / M / U; // how fast the path bends per radian of angle
     const liftG = Q * S * top * bend / M + push * Math.sin(al) / M;
     const hold = (liftG - G * sky[1]) / U; // pitch rate that keeps the present angle to the airflow
-    const share = 9 * G * M / (Math.max(Q, 60) * S * top), most = Math.min(env.assist ? hand.al : .58 + .37 * inp.brake, share < .98 ? (Math.atanh(share) * top - lift[0] - fl) / lift[1] : 9);
+    const share = 9 * G * M / (Math.max(Q, 60) * S * top), most = Math.min(env.assist || K.glider ? nose(K, s) : .58 + .37 * inp.brake, share < .98 ? (Math.atanh(share) * top - lift[0] - fl) / lift[1] : 9);
     let p, q;
     if (env.assist) {
       const path = Math.asin(clamp(s.v[1] / Vd, -1, 1)); p = clamp(2.4 * (inp.x * hand.bank + inp.r * YAWBANK - mu), -hand.p * calm, hand.p * calm);
-      if (Ve < hand.slow && s.agl > 25) s.hold = Math.max(-.12, s.hold - dt * .12);
+      if (Ve < hand.slow && s.agl > 25 && !(K.glider && s.agl > 550)) s.hold = Math.max(-.12, s.hold - dt * .12);
+      if (K.glider && s.mach < .95 && s.agl > 550 && Ve < 138) s.hold = Math.max(-.36, Math.min(s.hold, path + .02) - dt * .12); // no engine: trade height for speed
+      if (K.glider && s.agl < 30 && Math.abs(inp.y) < .04) s.hold = clamp(-.02, s.hold - dt * .05, s.hold + dt * .12); // helps the last moments before the wheels meet the runway
       settle(s, path, V, dt); let rate; const turn = G * Math.tan(clamp(mu, -1.35, 1.35)) / U * sb * Math.cos(path);
       if (Math.abs(inp.y) > .04) { const steepest = hand.up * (.3 + .7 * Math.max(cb, 0) ** .5), room = clamp(((inp.y > 0 ? steepest : .55) - path * Math.sign(inp.y)) / .35, 0, inp.y > 0 ? clamp((headroom(s, V) - path) / .15, 0, 1) : 1); /* banked, a pull tightens the turn instead of spiralling up */ rate = inp.y * Math.min(hand.q, 6.5 * G / Vd) * calm * room; if (inp.y > 0) rate = Math.min(rate, headroom(s, V) - path); s.hold = path + rate * .25 * Math.max(cb, 0); }
       else rate = clamp(1.1 * (s.hold - path), -.7 * hand.q, .7 * hand.q) / Math.max(cb, .35);
+      if (K.glider) rate = clamp(rate, -.7 * G / Vd, (K.gmax - 1) * G / Vd);
       q = hold + clamp(2.6 * (turn + rate - hold) / slope, -1.1, 1.1); // aims the flight path, not just the nose, so it holds as the speed falls
-    } else { p = inp.x * 3.6 * clamp(V / 120, .35, 1) * calm; q = inp.y * (inp.y > 0 ? .95 : .5) * calm; }
-    q = clamp(q, hold + 3 * (-.25 - al), hold + 3 * (most - al));
+    } else { const [P, up, dn] = K.rates || [3.6, .95, .5]; p = inp.x * P * clamp(V / 120, .35, 1) * calm; q = inp.y * (inp.y > 0 ? up : dn) * calm; }
+    const belly = K.hot ? clamp((s.mach - 1.4) / 1.6, 0, 1) * .5 - .25 : -.25; // re-entering, the belly always leads
+    q = clamp(q, hold + 3 * (belly - al), hold + 3 * (most - al));
     p *= clamp(1.15 - Math.abs(al), .35, 1); // roll gently with the nose high
     const y = clamp(pr * Math.tan(clamp(al, -.9, .9)) + G * -sky[0] / (U * Math.cos(clamp(al, -.9, .9))) + 3 * be + inp.r * (env.assist ? .42 : .6), -1.4, 1.4);
-    const grip = clamp(Q / 1800 + s.rpm * .5, .3, 1), P = clamp(7 * (p - pr), -11 * grip, 11 * grip), N = clamp(6 * (q - qr), -5 * grip, 5 * grip), Y = clamp(6 * (y - rr), -4 * grip, 4 * grip);
+    const grip = K.glider ? .35 : clamp(Q / 1800 + s.rpm * .5, .3, 1), P = clamp(7 * (p - pr), -11 * grip, 11 * grip), N = clamp(6 * (q - qr), -5 * grip, 5 * grip), Y = clamp(6 * (y - rr), -4 * grip, 4 * grip);
     const ease = Math.min(1, dt * 14), c = s.ctl; // the surfaces you see follow smoothly
     return { acc: [N, -Y, -P], a: c.x + (clamp(P / 6, -1, 1) - c.x) * ease, e: c.y + (clamp(N / 4 + al * .4, -1, 1) - c.y) * ease, r: c.r + (clamp(Y / 3, -1, 1) - c.r) * ease };
   }
@@ -99,7 +110,7 @@ const Flight = (() => {
     const fl = s.flapPos / 3;
     // Wheels that fold follow the pilot's lever
     if (K.vGear || K.floats) s.gear = clamp(s.gear + (s.gearDown ? dt : -dt) / 2, 0, 1);
-    s.air += clamp((s.ground ? 0 : inp.brake) - s.air, -dt * 2, dt * 2);
+    s.air += clamp((K.glider ? Math.max(s.thr, inp.brake * (s.ground ? 0 : 1)) : s.ground ? 0 : inp.brake) - s.air, -dt * 2, dt * 2);
     // Control gains are set for the trainer at cruise; keep other aircraft feeling the same whatever their size and speed
     const qs = Math.max(Q, 60) * S, vec = (K.vector || 0) * s.rpm * rho / 1.225 * M / I[0];
     const ge_ = K.sched ? clamp(6.6 / (qs * C * K.pitch[3] / I[0] + vec), .02, 4) : 1, ga = K.sched ? clamp(15 / (qs * B * K.roll[1] / I[2]), .05, 4) : 1, gr = K.sched ? clamp(3.5 / (qs * B * K.yaw[2] / I[1]), .1, 3) : 1;
@@ -108,7 +119,7 @@ const Flight = (() => {
     const rollFor = P => P * B / (2 * Vd) * K.roll[0] / K.roll[1] + 1.2 * ga * (P - pr);
 
     // Pilot or assistance to control surfaces
-    const fly = K.fbw && !s.ground ? computer(s, inp, dt, env, K, { sky: [rt[1], up[1], -f[1]], V, Ve, Vd, Q, push: thrust(K, s.rpm, V, sky), al, be, pr, qr, rr }) : null;
+    const fly = K.fbw && !s.ground ? computer(s, inp, dt, env, K, { G: weight(K, s), sky: [rt[1], up[1], -f[1]], V, Ve, Vd, Q, push: thrust(K, s.rpm, V, sky), al, be, pr, qr, rr }) : null;
     const vg = Math.hypot(v[0], v[2]); let e, a, r = inp.r, nose = inp.steer * Math.min(.5, 7 / (vg * vg + 1)), turn = inp.steer * Math.min(.4, .12 + vg * .06, 5 / Math.max(vg, 1));
     if (fly) { a = fly.a; e = fly.e; r = fly.r; if (vg > 8) s.line = Math.atan2(v[0], -v[2]); s.bias = 0; } else if (env.assist) {
       if (s.ground) {
@@ -161,9 +172,9 @@ const Flight = (() => {
     const st = 1 / (1 + Math.exp(-(Math.abs(al - .03) - K.aS + fl * .03) * 45));
     const agl = p[1] - env.height(p[0], p[2]), ge = agl < B ? clamp(agl / B + .35, .5, 1) : 1;
     const raw = K.lift[0] + K.lift[1] * al + fl * K.lift[2], cla = K.top ? K.top * Math.tanh(raw / K.top) : raw, sa = Math.sin(al), ca = Math.cos(al);
-    const dump = K.stop && s.ground && inp.brake > .5 && s.thr < .1 ? 1 : 0;
+    const dump = K.stop && s.ground && inp.brake > .5 && (K.glider || s.thr < .1) ? 1 : 0;
     const CL = (cla * (1 - st) + 1.7 * sa * ca * st) * (1 - .7 * dump);
-    const CD = (K.drag[0] + K.drag[1] * ge * cla * cla) * (1 - st) + (.05 + 1.8 * sa * sa) * st + fl * K.drag[2] + (K.vGear || K.floats ? s.gear : 0) * K.drag[3] + s.air * K.drag[4] + Math.abs(be) * .12 + (K.wave || 0) * clamp((V / sky.sound - .92) / .16, 0, 1) * Math.min(1.25 * sky.sound / Vd, 1);
+    const CD = (K.drag[0] + K.drag[1] * ge * cla * cla) * (1 - st) + (.05 + 1.8 * sa * sa) * st + fl * K.drag[2] + (K.vGear || K.floats ? s.gear : 0) * K.drag[3] + s.air * K.drag[4] + Math.abs(be) * .12 + (K.hot ? Math.abs(cla) * Math.min(Math.abs(Math.tan(al)), 1.5) * clamp((s.mach - 1.2) / 1.5, 0, 1) : 0) + (K.wave || 0) * clamp((V / sky.sound - .92) / .16, 0, 1) * Math.min(1.25 * sky.sound / Vd, 1);
     const F = [0, 0, 0], T = [0, 0, 0];
     const planted = s.ground ? Math.min(1, vg / 8) : 1; // standing tyres resist a side wind; its push builds with speed
     if (V > .5) {
@@ -184,7 +195,7 @@ const Flight = (() => {
 
     // Wheels
     const was = s.ground; s.ground = false;
-    const W = [0, -M * G, 0];
+    const Gw = weight(K, s), W = [0, -M * Gw, 0];
     for (const wh of K.wheels) {
       if (s.gear < .9) break;
       const o = rot(q, wh.p), x = p[0] + o[0], z = p[2] + o[2], pen = env.height(x, z) - (p[1] + o[1]);
@@ -237,7 +248,7 @@ const Flight = (() => {
     const zoom = v[1] - Math.sqrt(30 * Math.max(K.ceil - p[1], 0)); if (zoom > 0 && !s.ground) W[1] -= M * Math.min(zoom * 2, 60);
     const Fw = rot(q, F), old = v.slice();
     for (let i = 0; i < 3; i++) { v[i] += (Fw[i] + W[i]) / M * dt; p[i] += v[i] * dt; }
-    const acc = [0, 1, 2].map(i => (v[i] - old[i]) / dt + (i === 1 ? G : 0));
+    const acc = [0, 1, 2].map(i => (v[i] - old[i]) / dt + (i === 1 ? Gw : 0));
     s.g += (inv(q, acc)[1] / G - s.g) * Math.min(1, dt * 6);
     const Iw = w.map((n, i) => n * I[i]), gy = cross(w, Iw);
     for (let i = 0; i < 3; i++) w[i] = clamp(w[i] + (fly && !s.ground ? fly.acc[i] : (T[i] - gy[i]) / I[i]) * dt, -5, 5);
@@ -248,7 +259,7 @@ const Flight = (() => {
     const n = Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] /= n;
 
     s.ias = Ve; s.tas = V; s.alpha = al; s.beta = be; s.vs = v[1]; s.agl = p[1] - K.h - Math.max(0, env.height(p[0], p[2]));
-    s.stall = !s.ground && V > 5 && (!K.top || Ve < 38) && al > K.aS - .035 - fl * .03; s.mach = V / sky.sound;
+    s.stall = !s.ground && V > 5 && (!K.top || Ve < 38) && !(s.mach > 1.5) && al > K.aS - .035 - fl * .03; s.mach = V / sky.sound; if (K.glider) s.heat = clamp((s.mach - 2.3) / 1.3, 0, 1) * clamp(Q / 700, 0, 1); // how brightly the air round it glows
 
     if (K.floats ? K.hull.some(h => { const o = rot(q, h); return p[1] + o[1] < -.25 && env.height(p[0] + o[0], p[2] + o[2]) < 0; }) : p[1] < 1.2 && env.height(p[0], p[2]) < 0) { s.crashed = 'water'; return; }
     for (const h of K.hull) {

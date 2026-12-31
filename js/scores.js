@@ -1,7 +1,7 @@
 // Pilots and the shared scoreboard. Everything is kept in this browser; scores travel between people inside a link.
 const Scores = (() => {
   const SITE = 'https://siren-scanner.github.io/island-flight-sim/', MAX = 40;
-  const EVENTS = { rings: ['Ring course', 'time'], land: ['Landing', 'points'], circuit: ['Takeoff and landing', 'points'], dog: ['Dogfight', 'points'], ...Object.fromEntries((typeof World === 'undefined' ? [] : World.canyons).map(g => [g.id, [g.name + ' run', 'time']])) };
+  const EVENTS = { rings: ['Ring course', 'time'], land: ['Landing', 'points'], circuit: ['Takeoff and landing', 'points'], dog: ['Dogfight', 'points'], orbit: ['Shuttle from orbit', 'points'], ...Object.fromEntries((typeof World === 'undefined' ? [] : World.canyons).map(g => [g.id, [g.name + ' run', 'time']])) };
   const crafts = Object.keys(Craft), tags = { maren: 'Port Maren', stonehook: 'Stonehook', lantern: 'Lantern Key', intl: 'Meridian International', coral: 'Coral Bay', ...Object.fromEntries((typeof World === 'undefined' ? [] : World.fields).filter(f => f.c && !f.twin).map(f => [f.id, f.name])), easy: 'Easy', medium: 'Medium', hard: 'Hard', ace: 'Ace' };
   const better = (ev, a, b) => b === undefined || (EVENTS[ev][1] === 'time' ? a < b : a > b);
   const cleanName = n => String(n ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);

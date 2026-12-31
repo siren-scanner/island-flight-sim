@@ -35,9 +35,22 @@ const Cockpit = (() => {
   // ---------- head-up display ----------
   // Drawn on a pane of glass in front of the eyes. Everything on it lines up with the world outside: the horizon line lies on the real horizon and the little aircraft marks the spot it is flying towards.
   const HUD = { w: .6, h: .44, d: .8, W: 768, H: 563 };
+  // The picture is a canvas of its own laid over the 3D view, at the screen's full sharpness however finely the world is being drawn.
+  let sheet, ink, fine = 1, shown = null;
+  // Lay it exactly where the glass is, as seen by the camera. w, h: the size of the view
+  function place(cam, w, h) {
+    sheet ||= document.getElementById('glass'); if (!sheet) return; const on = !!shown; if (sheet.hidden === on) sheet.hidden = !on; if (!on) return;
+    const want = Math.min(3, Math.max(1, Math.ceil(h * (devicePixelRatio || 1) / (2 * Math.tan(cam.fov / 114.5916)) * HUD.w / HUD.d / HUD.W * 4) / 4));
+    if (!ink || want !== fine) { fine = want; sheet.width = HUD.W * fine; sheet.height = HUD.H * fine; ink = sheet.getContext('2d'); shown.fresh = true; }
+    const m = new T.Matrix4().makeTranslation(w / 2, h / 2, 0).multiply(new T.Matrix4().makeScale(w / 2, -h / 2, 1)).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(shown.at.matrixWorld)
+      .multiply(new T.Matrix4().makeScale(HUD.w / HUD.W, -HUD.h / HUD.H, 1)).multiply(new T.Matrix4().makeTranslation(-HUD.W / 2, -HUD.H / 2, 0)), e = m.elements, k = Math.abs(e[15]) || 1;
+    e[2] = e[6] = e[8] = e[9] = e[11] = e[14] = 0; e[10] = k; sheet.style.transform = `matrix3d(${e.map(v => +(v / k).toFixed(7)).join()})`; // flat: only where each point falls on the screen
+    if (shown.fresh) { shown.fresh = false; ink.setTransform(fine, 0, 0, fine, 0, 0); drawHud(ink, shown.s, shown.K, shown.info); }
+    shown = null; // the cockpit asks again every frame it is in view
+  }
   function drawHud(g, s, K, info) {
     const { W, H } = HUD, k = HUD.d * W / HUD.w, cx = W / 2, cy = H / 2, G = '#6dff9a', D = 57.2958, E = W - (info.tall ? 100 : 0); g.clearRect(0, 0, W, H); g.lineCap = 'round'; g.lineJoin = 'round';
-    const line = (w, fn) => { g.beginPath(); fn(); g.strokeStyle = 'rgba(0,24,10,.5)'; g.lineWidth = w + 3; g.stroke(); g.strokeStyle = G; g.lineWidth = w; g.stroke(); };
+    const line = (w, fn) => { g.beginPath(); fn(); g.strokeStyle = 'rgba(0,24,10,.5)'; g.lineWidth = w + 2.4; g.stroke(); g.strokeStyle = G; g.lineWidth = w; g.stroke(); };
     const words = (t, x, y, size, al = 'center', c = G) => { g.font = `700 ${size}px ${F}`; g.textAlign = al; g.strokeStyle = 'rgba(0,24,10,.6)'; g.lineWidth = 5; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
     // Pitch ladder, turned with the bank and kept clear of the numbers at the sides
     g.save(); g.beginPath(); g.rect(150, 78, W - 300, H - 150); g.clip(); g.translate(cx, cy); g.rotate(-s.bank);
@@ -54,7 +67,7 @@ const Cockpit = (() => {
     const ft = s.p[1] * 3.281; cell(18, 104, Math.round(s.ias * 1.944)); cell(E - 142, 124, Math.max(0, ft > 9999 ? Math.round(ft / 100) * 100 : Math.round(ft / 10) * 10)); words('KNOTS', 70, cy - 36, 21); words('FEET', E - 80, cy - 36, 21);
     const vs = Math.round(s.vs * 196.85 / 50) * 50; words(`${vs > 0 ? '+' : ''}${vs}`, E - 24, cy + 62, 28, 'right'); words('climb', E - 24, cy + 86, 19, 'right');
     words(`G ${s.g.toFixed(1)}`, 24, cy + 62, 28, 'left'); if (K.jet) words(`M ${(s.mach || 0).toFixed(2)}`, 24, cy + 94, 28, 'left');
-    words(`PWR ${Math.round(s.rpm * 100)}`, 24, H - 50, 26, 'left'); if (K.vGear) words(s.gear > .95 ? 'GEAR DOWN' : s.gear < .05 ? 'GEAR UP' : 'GEAR · · ·', W - 24, H - 50, 26, 'right'); if (s.flapPos > .05) words(`FLAPS ${Math.round(s.flapPos * 10)}°`, cx, H - 50, 26);
+    words(`${K.glider ? 'BRAKE' : 'PWR'} ${Math.round((K.glider ? s.air : s.rpm) * 100)}`, 24, H - 50, 26, 'left'); if (K.vGear) words(s.gear > .95 ? 'GEAR DOWN' : s.gear < .05 ? 'GEAR UP' : 'GEAR · · ·', W - 24, H - 50, 26, 'right'); if (s.flapPos > .05) words(`FLAPS ${Math.round(s.flapPos * 10)}°`, cx, H - 50, 26);
     if (s.stall) words('STALL', cx, H - 112, 46, 'center', '#ff6a4a'); else if (info.text) words(info.text, cx, H - 84, 26);
   }
 
@@ -132,14 +145,14 @@ const Cockpit = (() => {
     const under = o.open ? .24 : .34, back = block(W * 2.16, ph + under, .04, 0, dy - .05 - (ph + under) / 2, -dz + (o.hood || .2) - .1, shield, g, .02); back.rotation.x = -.18;
     const strip = face_(pw * .8, .1, switches(2)); strip.position.set(0, dy - .06 - ph - .09, -dz + (o.hood || .2) - .03); strip.rotation.x = -.18;
     // The head-up display: its glass, two arms and the picture
-    const hc = canvas(HUD.W, HUD.H), hg = hc.getContext('2d'), ht = new T.CanvasTexture(hc); ht.colorSpace = T.SRGBColorSpace; ht.generateMipmaps = false; ht.minFilter = T.LinearFilter; const hud = new T.Group(); hud.position.z = -HUD.d; g.add(hud);
-    const outline = rounded([[-HUD.w / 2, -HUD.h / 2], [HUD.w / 2, -HUD.h / 2], [HUD.w / 2, HUD.h / 2], [-HUD.w / 2, HUD.h / 2]], .05, new T.Shape()), pane = new T.Mesh(new T.ShapeGeometry(outline), new T.MeshBasicMaterial({ color: '#9fe8c0', transparent: true, opacity: .045, depthWrite: false, toneMapped: false })), pic = new T.Mesh(new T.PlaneGeometry(HUD.w, HUD.h), new T.MeshBasicMaterial({ map: ht, transparent: true, depthWrite: false, toneMapped: false }));
-    pane.renderOrder = 40; pic.renderOrder = 41; hud.add(pane, pic); const rim = outline.getPoints(6).map(p => new T.Vector3(p.x, p.y, 0)); rim.pop(); add(new T.TubeGeometry(new T.CatmullRomCurve3(rim.filter((p, i) => !i || p.distanceTo(rim[i - 1]) > .002), true, 'catmullrom', .05), 100, .0022, 5, true), black, hud);
+    const hud = new T.Group(); hud.position.z = -HUD.d; g.add(hud);
+    const outline = rounded([[-HUD.w / 2, -HUD.h / 2], [HUD.w / 2, -HUD.h / 2], [HUD.w / 2, HUD.h / 2], [-HUD.w / 2, HUD.h / 2]], .05, new T.Shape()), pane = new T.Mesh(new T.ShapeGeometry(outline), new T.MeshBasicMaterial({ color: '#9fe8c0', transparent: true, opacity: .045, depthWrite: false, toneMapped: false }));
+    pane.renderOrder = 40; hud.add(pane); const rim = outline.getPoints(6).map(p => new T.Vector3(p.x, p.y, 0)); rim.pop(); add(new T.TubeGeometry(new T.CatmullRomCurve3(rim.filter((p, i) => !i || p.distanceTo(rim[i - 1]) > .002), true, 'catmullrom', .05), 100, .0022, 5, true), black, hud);
     if (o.open || !o.glass) for (const s of [-1, 1]) tube([s * .24, -.29, -.03], [s * .27, -HUD.h / 2 + .01, 0], .006, black, hud); else for (const s of [-1, 1]) tube([s * .2, HUD.h / 2, 0], [s * .2, o.top + .16, .1], .007, black, hud);
     let next = 0, nextH = 0;
     return { group: g, cut: [eye[2] + cut[0], eye[2] + cut[1], cut[2]], tick(s, t, info) {
-      for (const f of moving) f(s); hud.visible = !!info; if (info && (t >= nextH || nextH - t > 1)) { nextH = t + .03; drawHud(hg, s, K, info); ht.needsUpdate = true; }
+      for (const f of moving) f(s); hud.visible = !!info; if (info) { shown = { at: hud, s, K, info, fresh: t >= nextH || nextH - t > 1 }; if (shown.fresh) nextH = t + .015; }
       if (t < next && next - t < 1) return; next = t + .1; draw(cx, 1024, cv.height, s, K, o.glass); tex.needsUpdate = true; } };
   }
-  return { make };
+  return { make, place };
 })();

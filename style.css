@@ -100,6 +100,7 @@ legend{padding:0 0 5px;font-size:14px;color:var(--dim)}
 #hp u:last-child i{background:#ff6a4d}
 #bFire{background:var(--red)!important;border-color:var(--red)}
 #bFire.on{background:#ffb02e!important;color:#2a1500}
+#glass{position:absolute;left:0;top:0;width:768px;height:563px;transform-origin:0 0;pointer-events:none}
 #sight,#pip{position:absolute;left:0;top:0;pointer-events:none}
 #sight::before,#sight::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #0007}
 #sight::before{width:26px;height:2px;margin:-1px -13px}#sight::after{width:2px;height:26px;margin:-13px -1px}

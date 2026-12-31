@@ -74,7 +74,7 @@ const Hud = (() => {
     if (!todo && (!old || old.chart !== World.chart || old.span !== span || Math.hypot(P[0] - old.x, P[2] - old.z) > span * .3)) todo = { x: P[0], z: P[2], span, chart: World.chart, row: 0, h: new Float32Array(BN * BN), im: new ImageData(BN, BN) };
     if (todo && todo.chart !== World.chart) todo = null; if (!todo) return;
     const { x, z, h, im } = todo, st = todo.span * 1.9 / BN, home = !todo.chart, C = World.charts[todo.chart];
-    for (let n = 0; n < (old && old.chart === todo.chart ? 5 : 30) && todo.row < BN; n++) {
+    const end = performance.now() + .8; for (let n = 0; (old && old.chart === todo.chart ? !n || performance.now() < end : n < 30) && todo.row < BN; n++) {
       const j = todo.row++; for (let i = 0; i < BN; i++) {
         const X = x + (i - BN / 2) * st, Z = z + (j - BN / 2) * st, k = j * BN + i, near = home && Math.abs(X) < World.HALF && Math.abs(Z) < World.HALF, p = World.toGlobe(C, X, Z); let y; if (near) { y = World.height(X, Z, 0); World.found.dry = .3; } else y = World.land(p); h[k] = y;
         let c; if (y < 0) { const q = Math.min(-y / 40, 1), ice = World.smooth(.955, .975, Math.abs(p[1])); c = [[40, 15, 215], [140, 90, 228], [156, 112, 235]].map(([a, b, w]) => a + (b - a) * q + (w - a) * ice); } else { const sh = 1 + World.clamp((y - (i ? h[k - 1] : y) + y - (j ? h[k - BN] : y)) / st * 1.6, -.35, .35); c = World.tint(p, y, 0, World.found.dry, 0).map(v => v * sh); }

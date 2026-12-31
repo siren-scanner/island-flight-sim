@@ -25,12 +25,12 @@ const Scene3 = (() => {
   // ---------- shared light and haze ----------
   const U = {
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, cTop: { value: C(0) }, cHor: { value: C(0) }, cGlow: { value: C(0) },
-    cSun: { value: C(0) }, haze: { value: 1 / 15000 }, time: { value: 0 }, night: { value: 0 }, dip: { value: 0 }, high: { value: 0 }
+    cSun: { value: C(0) }, haze: { value: 1 / 15000 }, time: { value: 0 }, night: { value: 0 }, dip: { value: 0 }, high: { value: 0 }, space: { value: 0 }
   };
   const HAZE = `
-    uniform vec3 sunDir,cTop,cHor,cGlow,cSun; uniform float haze,time,night,dip,high;
+    uniform vec3 sunDir,cTop,cHor,cGlow,cSun; uniform float haze,time,night,dip,high,space;
     vec3 hazeCol(vec3 d){float s=max(dot(normalize(d.xz+1e-4),normalize(sunDir.xz+1e-4)),0.);return mix(cHor,cGlow,pow(s,5.)*.7);}
-    vec3 skyCol(vec3 d){float h=max(d.y+dip,0.);vec3 c=mix(hazeCol(d),cTop*(1.-high*.85),1.-exp(-h*(3.6+high*5.)));float s=max(dot(d,sunDir),0.);
+    vec3 skyCol(vec3 d){float h=max(d.y+dip,0.);vec3 c=mix(hazeCol(d),cTop*(1.-high*.85)*(1.-space*.96),1.-exp(-h*(3.6+high*5.+space*22.)));float s=max(dot(d,sunDir),0.);
       return c+cGlow*(pow(s,8.)*.16+pow(s,80.)*.35);}
     vec3 addHaze(vec3 c,vec3 p){vec3 v=p-cameraPosition;float d=length(v);float f=1.-exp(-pow(d*haze,1.35));return mix(c,hazeCol(v/d),f);}`;
   const NOISE = `
@@ -72,8 +72,8 @@ const Scene3 = (() => {
     fragmentShader: `varying vec3 d;${HAZE}${NOISE}
       void main(){vec3 v=normalize(d);vec3 c=skyCol(v);float s=dot(v,sunDir);
       c+=cSun*smoothstep(mix(.99965,.99985,night),mix(.99985,.9999,night),s)*mix(12.,2.5,night);
-      if(night>.5&&v.y>0.){vec2 g=vec2(atan(v.z,v.x)*90.,asin(v.y)*90.);float r=h21(floor(g));vec2 q=fract(g)-.5;
-        c+=step(.986,r)*smoothstep(.2,.02,length(q*vec2(cos(asin(v.y)),1.)))*smoothstep(0.,.25,v.y)*fract(r*917.)*.9;}
+      float dark=max(step(.5,night),space);if(dark>.02&&v.y>-dip){vec2 g=vec2(atan(v.z,v.x)*90.,asin(v.y)*90.);float r=h21(floor(g));vec2 q=fract(g)-.5;
+        c+=step(.986,r)*smoothstep(.2,.02,length(q*vec2(cos(asin(v.y)),1.)))*smoothstep(0.,.25,v.y+dip*space)*fract(r*917.)*.9*dark;}
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -86,20 +86,19 @@ const Scene3 = (() => {
   // Fields, hedges and mottled ground. vG: a position that never changes for that piece of ground
   const SOIL = `
         float dst=length(vWP-cameraPosition);
-        vec2 r=mat2(.92,.39,-.39,.92)*vG;r+=vec2(vn(r*.004)*60.,0.);
+        if(vFarm>.3){vec2 r=mat2(.92,.39,-.39,.92)*vG;r+=vec2(vn(r*.004)*60.,0.);
         vec2 cell=vec2(190.,130.);r.x+=floor(r.y/cell.y)*67.;vec2 id=floor(r/cell),q=abs(fract(r/cell)-.5)*cell;
         float t=h21(id);vec3 crop=t<.3?vec3(.62,.50,.16):t<.5?vec3(.30,.40,.10):t<.68?vec3(.42,.30,.16):t<.85?vec3(.20,.32,.09):vec3(.52,.52,.22);
         crop*=.93+.12*smoothstep(-.4,.4,sin((t<.5?r.x:r.y)*1.1))*(1.-smoothstep(200.,900.,dst));
         float edge=smoothstep(5.,2.5,min(cell.x*.5-q.x,cell.y*.5-q.y));
         crop=mix(crop,vec3(.07,.13,.05),edge*.8);
-        diffuseColor.rgb=mix(diffuseColor.rgb,crop,smoothstep(.35,.6,vFarm)*.85);
+        diffuseColor.rgb=mix(diffuseColor.rgb,crop,smoothstep(.35,.6,vFarm)*.85);}
         // Bare rock shows its layers: strongest in the red and yellow stone of dry places
         float up=abs(normalize(cross(dFdx(vWP),dFdy(vWP))).y),bare=smoothstep(.86,.62,up),dryR=smoothstep(1.5,2.1,diffuseColor.r/max(diffuseColor.b,.02))*smoothstep(1.02,1.25,diffuseColor.r/max(diffuseColor.g,.02));
-        float lay=vWP.y*.034+vn(vG*.003)*1.4,band=vn(vec2(lay,3.5))*.7+vn(vec2(lay*3.7,9.5))*.3;
-        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.5,.42,.4),vec3(1.5,1.38,1.25),smoothstep(.25,.75,band)),bare*(.3+.7*dryR)*(1.-smoothstep(6000.,16000.,dst)*.6));
+        if(bare>.01){float lay=vWP.y*.034+vn(vG*.003)*1.4,band=vn(vec2(lay,3.5))*.7+vn(vec2(lay*3.7,9.5))*.3;
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.5,.42,.4),vec3(1.5,1.38,1.25),smoothstep(.25,.75,band)),bare*(.3+.7*dryR)*(1.-smoothstep(6000.,16000.,dst)*.6));}
         float g=vn(vG*.02)*.6+vn(vG*.11)*.4;
-        float f1=vn(vG*.9)*.6+vn(vG*3.1)*.4;
-        diffuseColor.rgb*=.8+.4*g; diffuseColor.rgb*=mix(1.,.72+.56*f1,1.-smoothstep(60.,420.,dst));`;
+        diffuseColor.rgb*=.8+.4*g; if(dst<420.){float f1=vn(vG*.9)*.6+vn(vG*3.1)*.4;diffuseColor.rgb*=mix(1.,.72+.56*f1,1.-smoothstep(60.,420.,dst));}`;
   const farmland = (x, z, h) => smooth(8, 16, h) * (1 - smooth(70, 105, h)) * (1 - smooth(.1, .2, slope(x, z))) *
     smooth(-.02, .1, fbm(x / 1700 + 9, z / 1700, 3)) * smooth(60, 160, Math.min(...fields.map(f => fieldDist(f, x, z))));
   (() => {
@@ -169,8 +168,8 @@ const Scene3 = (() => {
         float k=texture2D(depthTex,vUv).r;
         #endif
         vec2 s=slope2(w.xz*.018+time*vec2(.10,.06),.3)*.05;
-        s+=slope2(w.xz*.09+time*vec2(-.25,.2),.3)*.07*(1.-smoothstep(900.,4500.,d));
-        s+=slope2(w.xz*.5+time*vec2(.6,.5),.3)*.09*(1.-smoothstep(80.,700.,d));
+        if(d<4500.)s+=slope2(w.xz*.09+time*vec2(-.25,.2),.3)*.07*(1.-smoothstep(900.,4500.,d));
+        if(d<700.)s+=slope2(w.xz*.5+time*vec2(.6,.5),.3)*.09*(1.-smoothstep(80.,700.,d));
         vec3 n=normalize(vec3(-s.x,1.,-s.y)+vec3(v.x,0.,v.z)*max(d-${FLAT}.,0.)/${R}.);
         float light=max(sunDir.y,.12)*mix(1.,.10,night);
         vec3 deep=vec3(.006,.060,.105),mid=vec3(.012,.23,.27),shal=vec3(.20,.50,.42);
@@ -181,9 +180,9 @@ const Scene3 = (() => {
         vec3 c=mix(body,skyCol(normalize(r)),f);
         float g=max(dot(normalize(r),sunDir),0.);
         c+=cSun*(pow(g,350.)*3.+pow(g,40.)*.10)*mix(1.,.25,night);
-        float fo=vn(w.xz*.12+time*.3)*.6+vn(w.xz*.5-time*.4)*.4;
+        if(k<.075){float fo=vn(w.xz*.12+time*.3)*.6+vn(w.xz*.5-time*.4)*.4;
         float surf=smoothstep(.055,.0,k+sin(time*.7+w.x*.02+w.z*.03)*.008)*smoothstep(.38,.62,fo+.1);
-        c=mix(c,(cSun*light+cTop)*.8,surf*.8);
+        c=mix(c,(cSun*light+cTop)*.8,surf*.8);}
         
         #ifdef TILE
         c=mix(c,(cSun*light+cTop)*vec3(.62,.7,.76)*(.9+.2*vn(w.xz*.01)),smoothstep(.35,.65,vIce+vn(w.xz*.004)*.25-.12));
@@ -232,7 +231,7 @@ const Scene3 = (() => {
   const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
   // ---------- trees ----------
-  let pine, leaf; const treeMat = lam({ vertexColors: true, flatShading: true });
+  let pine, leaf, farTrees = []; const treeMat = lam({ vertexColors: true, flatShading: true });
   (() => {
     pine = merge([[new THREE.ConeGeometry(3.4, 8, 6).translate(0, 6, 0), '#2c5230'], [new THREE.ConeGeometry(2.4, 7, 6).translate(0, 10.5, 0), '#376339']]);
     leaf = merge([[new THREE.IcosahedronGeometry(4, 0).scale(1, .95, 1).translate(0, 5.6, 0), '#557f35'], [new THREE.CylinderGeometry(.4, .6, 3, 5).translate(0, 1.4, 0), '#5a4632']]);
@@ -248,7 +247,9 @@ const Scene3 = (() => {
       (tiles[key] ||= []).push([M4(x, h - .6, z, rnd() * 6, s, s * (.85 + rnd() * .4), s), new THREE.Color(v, v, v * .9)]); left--;
     }
     const mat = treeMat;
-    for (const k in tiles) instances(k[0] === 'p' ? pine : leaf, mat, tiles[k]);
+    // From far off a tree is a few pixels high: draw it with a handful of triangles, and leave it out of the shadows
+    const pineFar = merge([[new THREE.ConeGeometry(3.4, 13.5, 4, 1, true).translate(0, 7.4, 0), '#315836']]), leafFar = merge([[new THREE.OctahedronGeometry(4.4, 0).translate(0, 5.4, 0), '#557f35']]);
+    for (const k in tiles) { const p = k[0] === 'p', m = instances(p ? pine : leaf, mat, tiles[k]); farTrees.push({ m, near: m.geometry, far: p ? pineFar : leafFar }); }
   })();
 
   // ---------- villages, lighthouses, boats ----------
@@ -527,12 +528,13 @@ const Scene3 = (() => {
   }), waterMat = seaMat(true);
   const EDGE = []; for (let k = 0; k <= T; k++) EDGE.push([k, 0], [k, T], [0, k], [T, k]); // skirts hide the seams between levels
   const V1 = (T + 1) * (T + 1), at1 = (i, j) => j * (T + 1) + i;
-  function makeTile(f, L, I, J) {
+  function* makeTile(f, L, I, J) { // stops for breath after every row, so the work can be spread over many frames
+
     const n = 2 ** L, st = 1 / n / T, P = new Float64Array(W3 * W3 * 3), D = new Float64Array(W3 * W3 * 3), h = new Float32Array(W3 * W3), dry = new Float32Array(W3 * W3); let lo = 1e9, hi = -1e9;
-    for (let j = 0; j < W3; j++) for (let i = 0; i < W3; i++) { const k = j * W3 + i, p = World.onFace(f, I / n + (i - 1) * st, J / n + (j - 1) * st), y = World.land(p); h[k] = y; dry[k] = World.found.dry; for (let q = 0; q < 3; q++) { D[k * 3 + q] = p[q]; P[k * 3 + q] = p[q] * (R + y); } lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    for (let j = 0; j < W3; j++, yield) for (let i = 0; i < W3; i++) { const k = j * W3 + i, p = World.onFace(f, I / n + (i - 1) * st, J / n + (j - 1) * st), y = World.land(p); h[k] = y; dry[k] = World.found.dry; for (let q = 0; q < 3; q++) { D[k * 3 + q] = p[q]; P[k * 3 + q] = p[q] * (R + y); } lo = Math.min(lo, y); hi = Math.max(hi, y); }
     const N = V1 + EDGE.length, t = { f, L, I, J, lo, hi, n: N, dirs: new Float64Array(N * 3), nor3: new Float32Array(N * 3), hs: new Float32Array(N), chart: -1, used: 0, on: false };
     const col = new Float32Array(N * 3), aux = new Float32Array(N * 4), home = new Float32Array(N * 2).fill(9), cell = FULL / n / T, freq = Math.min(400, R / cell / 2), o = 65536, u0 = I / n * FULL % o, v0 = J / n * FULL % o;
-    for (let j = 0; j <= T; j++) for (let i = 0; i <= T; i++) {
+    for (let j = 0; j <= T; j++, yield) for (let i = 0; i <= T; i++) {
       const k = (j + 1) * W3 + i + 1, m = at1(i, j), a = (k + 1) * 3, b = (k - 1) * 3, c = (k + W3) * 3, d = (k - W3) * 3, U1 = [P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]], V2 = [P[c] - P[d], P[c + 1] - P[d + 1], P[c + 2] - P[d + 2]];
       const N1 = [V2[1] * U1[2] - V2[2] * U1[1], V2[2] * U1[0] - V2[0] * U1[2], V2[0] * U1[1] - V2[1] * U1[0]], l = Math.hypot(...N1), p = [D[k * 3], D[k * 3 + 1], D[k * 3 + 2]], y = h[k], up = (N1[0] * p[0] + N1[1] * p[1] + N1[2] * p[2]) / l, sl = Math.sqrt(Math.max(1 - up * up, 0)) / Math.max(up, .05);
       t.dirs.set(p, m * 3); t.nor3.set(N1.map(v => v / l), m * 3); t.hs[m] = y; let fr = 0;
@@ -542,23 +544,24 @@ const Scene3 = (() => {
       if (p[0] * p[0] + p[1] * p[1] < .05 && p[2] > 0) { const c = World.toChart(regions[0], p); home.set([c[0] / HALF, c[1] / HALF], m * 2); }
     }
     EDGE.forEach(([i, j], e) => { const m = at1(i, j), k = V1 + e; for (const [A, q] of [[t.dirs, 3], [t.nor3, 3], [col, 3], [aux, 4], [home, 2]]) for (let z = 0; z < q; z++) A[k * q + z] = A[m * q + z]; t.hs[k] = t.hs[m] - cell * .3; aux[k * 4 + 1] += 2; });
-    const land = [], sea = [], quad = (L, a, d, b, e) => L.push(a, d, b, e, b, d), wetTo = L > 5 ? 1.5 : 6;
+    yield; const land = [], sea = [], quad = (L, a, d, b, e) => L.push(a, d, b, e, b, d), wetTo = L > 5 ? 1.5 : 6;
     for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) { const a = at1(i, j), b = a + 1, d = a + T + 1, e = d + 1, A = t.hs[a], B = t.hs[b], Dd = t.hs[d], E = t.hs[e]; if (Math.max(A, B, Dd, E) >= -1) quad(land, a, d, b, e); if (Math.min(A, B, Dd, E) < wetTo) quad(sea, a, d, b, e); }
     for (let k = 0; k < T; k++) for (let s = 0; s < 4; s++) { const a = V1 + k * 4 + s, b = a + 4, m = at1(...EDGE[k * 4 + s]), q = at1(...EDGE[k * 4 + 4 + s]), H2 = Math.max(t.hs[m], t.hs[q]); if (H2 >= -1) { quad(land, m, a, q, b); quad(land, q, b, m, a); } if (Math.min(t.hs[m], t.hs[q]) < wetTo) { quad(sea, m, a, q, b); quad(sea, q, b, m, a); } }
-    const g = new THREE.BufferGeometry(); t.pos = new THREE.BufferAttribute(new Float32Array(N * 3), 3); t.nor = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
+    yield; const g = new THREE.BufferGeometry(); t.pos = new THREE.BufferAttribute(new Float32Array(N * 3), 3); t.nor = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
     g.setAttribute('position', t.pos); g.setAttribute('normal', t.nor); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aux', new THREE.BufferAttribute(aux, 4)); g.setAttribute('home', new THREE.BufferAttribute(home, 2));
     t.o = new THREE.Group(); t.geo = [];
     const mesh = (ix, mat) => { if (!ix.length) return; const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(ix); const m = new THREE.Mesh(q, mat); m.frustumCulled = false; t.o.add(m); t.geo.push(q); return m; };
     const lm = mesh(land, landMat); if (lm) lm.receiveShadow = L > 6; mesh(sea, waterMat);
-    t.c = World.onFace(f, (I + .5) / n, (J + .5) / n); t.size = FULL / n; if (L > 6 && hi > 6) plant(t, h, dry);
+    t.c = World.onFace(f, (I + .5) / n, (J + .5) / n); t.size = FULL / n; if (L > 6 && hi > 6) yield* plant(t, h, dry);
     return t;
   }
   // Trees belong to level 8 squares, so they stay put when a tile is split
-  function plant(t, h, dry) {
+  function* plant(t, h, dry) {
     const n = 2 ** (8 - t.L), sets = [[], []];
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
-      const ci = t.I * n + a, cj = t.J * n + b, rnd = seeded((t.f * 70001 + ci * 263 + cj) % 99991 + 1);
+      yield; const ci = t.I * n + a, cj = t.J * n + b, rnd = seeded((t.f * 70001 + ci * 263 + cj) % 99991 + 1);
       for (let q = few ? 110 : 190; q--;) {
+        if (q % 30 === 29) yield;
         const u = rnd(), v = rnd(), pick = rnd(), s1 = rnd(), s2 = rnd(), x = (a + u) / n * T + 1, z = (b + v) / n * T + 1, i = x | 0, j = z | 0, k = j * W3 + i, fx = x - i, fz = z - j, A = h[k], B = h[k + 1], Cc = h[k + W3], E = h[k + W3 + 1], y = fx + fz <= 1 ? A + fx * (B - A) + fz * (Cc - A) : E + (1 - fx) * (Cc - E) + (1 - fz) * (B - E);
         if (y < 7 || y > 1000 || dry[k] > .72 || Math.max(Math.abs(B - A), Math.abs(Cc - A)) > FULL / 2 ** t.L / T * .6) continue; const p = World.onFace(t.f, (ci + u) / 256, (cj + v) / 256), w = 1.1 - Math.pow(Math.abs(p[1]), 2.6) * 1.25 - y / 2600; if (w < .22) continue;
         const wood = World.f3(p, 210, 2, 13); if (pick > smooth(-.16, .2, wood) * (1 - smooth(.35, .7, dry[k]) * .85) * (w < .42 ? .5 : 1) + (dry[k] < .2 ? .5 : .03)) continue;
@@ -582,6 +585,16 @@ const Scene3 = (() => {
   }
   const keyOf = (f, L, i, j) => ((f * 16 + L) * 1024 + i) * 1024 + j, middles = new Map();
   const mid = (f, L, i, j, k) => { let c = middles.get(k); if (!c) { if (middles.size > 30000) middles.clear(); middles.set(k, c = World.onFace(f, (i + .5) / 2 ** L, (j + .5) / 2 ** L)); } return c; };
+  // Carry on making the missing tiles, one row at a time, for `ms` milliseconds. Returns how many are left
+  let wanted = [], job = null;
+  function work(ms) {
+    const end = performance.now() + ms;
+    while (job || wanted.length) {
+      if (!job) { const q = wanted.shift(); if (tiles.has(q.k)) continue; job = { q, run: makeTile(q.f, q.L, q.i, q.j) }; }
+      const o = job.run.next(); if (o.done) { o.value.used = stamp; tiles.set(job.q.k, o.value); job = null; } if (performance.now() > end) break;
+    }
+    return wanted.length + (job ? 1 : 0);
+  }
   // Choose the tiles to show from a height, and make up to `ms` milliseconds' worth of the missing ones. Returns how many are still missing.
   function roam(eye, ms) {
     const e0 = World.toGlobe(charts[World.chart], eye.x, eye.z), h = Math.max(eye.y, 2), E = e0.map(v => v * (R + h)), reach = Math.min(FLAT + Math.sqrt(2 * R * h) + 24000, 170000), pick = [], miss = []; stamp++;
@@ -595,13 +608,13 @@ const Scene3 = (() => {
       if (t) pick.push(t);
     };
     for (let f = 0; f < 6; f++) visit(look(f, 0, 0, 0));
-    if (miss.length) { miss.sort((a, b) => a.L - b.L || a.d - b.d); const t0 = performance.now(); let n = 0; for (const q of miss) { if (n && performance.now() - t0 > ms) break; n++; if (!tiles.has(q.k)) { const t = makeTile(q.f, q.L, q.i, q.j); t.used = stamp; tiles.set(q.k, t); } } miss.length -= n; }
+    wanted = miss.sort((a, b) => a.L - b.L || a.d - b.d); const left = work(ms);
     for (const t of shown) t.on = false; for (const t of pick) { t.on = true; if (t.chart !== World.chart) layTile(t); if (!t.o.parent) groundG.add(t.o); }
     for (const t of shown) if (!t.on) groundG.remove(t.o); shown = pick;
     if (tiles.size > 620) for (const [k, t] of [...tiles].filter(([, t]) => !t.on && t.used < stamp - 5).sort((a, b) => a[1].used - b[1].used).slice(0, 160)) { t.geo.forEach(g => g.dispose()); (t.trees || []).forEach(q => q.m.dispose()); tiles.delete(k); }
     // Regions near enough to see
     for (const g of regions) { const d = Math.acos(clamp(e0[0] * g.c[0] + e0[1] * g.c[1] + e0[2] * g.c[2], -1, 1)) * R; g.far = d; if (!g.group) { if (d < 42000) { build(g); break; } } else { g.group.visible = d < reach + 14000 && (d < 70000 || !g.chart); const loose = d > 16000; if (loose !== g.loose) { g.loose = loose; g.group.traverse(m => { if (m.isMesh) m.frustumCulled = !loose; }); } } }
-    return miss.length;
+    return left;
   }
   function arrive(p) { const eye = { x: p[0], y: p[1] + 5, z: p[2] }, t0 = performance.now(); for (const g of regions) if (g.group) seat(g); let n = 0; while (roam(eye, 60) && performance.now() - t0 < 900 && n++ < 60); cloudT = 0; }
   function rebase(A, B) { // the game has moved to another chart
@@ -723,7 +736,7 @@ const Scene3 = (() => {
   const ringG = new THREE.TorusGeometry(42, 2.2, 10, 64), rings = [];
   function setRings(list, size = 1) {
     rings.splice(0).forEach(r => scene.remove(r));
-    for (const r of list) { const m = new THREE.Mesh(ringG, hazed(new THREE.MeshBasicMaterial({ color: '#ffffff' }))); m.position.set(r.x, r.y, r.z); m.rotation.y = r.ry; m.scale.setScalar(size); scene.add(m); rings.push(m); }
+    for (const r of list) { const m = new THREE.Mesh(ringG, hazed(new THREE.MeshBasicMaterial({ color: '#ffffff' }))); m.position.set(r.x, r.y, r.z); m.rotation.y = r.ry; m.scale.setScalar(r.size || size); scene.add(m); rings.push(m); }
   }
 
   // ---------- time of day ----------
@@ -747,7 +760,7 @@ const Scene3 = (() => {
   function init(canvas, small) {
     few = small ? 1 : 0; renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = small ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     sun.castShadow = true; sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 4000 }); sun.shadow.bias = -.00004; sun.shadow.normalBias = .06;
     return renderer;
@@ -760,8 +773,8 @@ const Scene3 = (() => {
     plane.visible = !s.crashed || s.crashed === 'hard';
     plane.position.set(...s.p); plane.quaternion.set(...s.q);
     model.pose(s, dt, U.time.value, cockpit, hud);
-    sky.position.copy(cam.position); const y = Math.max(cam.position.y, 1), D = FLAT + Math.sqrt(2 * R * y); U.dip.value = Math.max(Math.atan((y + (D - FLAT) ** 2 / (2 * R)) / D) - .01, 0); U.high.value = smooth(6000, 26000, y); U.haze.value = 1 / (15000 + Math.min(y, 14000) * 5);
-    if (tick++ % 5 === 0) roam(cam.position, few ? 5 : 7); cam.updateMatrixWorld(); cull(cam);
+    sky.position.copy(cam.position); const y = Math.max(cam.position.y, 1), D = FLAT + Math.sqrt(2 * R * y); U.dip.value = Math.max(Math.atan((y + (D - FLAT) ** 2 / (2 * R)) / D) - .01, 0); U.high.value = smooth(6000, 26000, y); U.space.value = smooth(27000, 56000, y); U.haze.value = 1 / (15000 + Math.min(y, 14000) * 5 + U.space.value * 160000);
+    const pace = few ? 1.6 : 2.5; if (tick++ % 6 === 0) { roam(cam.position, pace * .5); for (const o of farTrees) { const d = Math.hypot(o.m.boundingSphere.center.x + root.position.x - cam.position.x, o.m.boundingSphere.center.z + root.position.z - cam.position.z), near = !World.chart && d < 4600; o.m.geometry = near ? o.near : o.far; o.m.castShadow = near && d < 2600; } } else work(pace); cam.updateMatrixWorld(); cull(cam);
     sun.target.position.copy(plane.position); sun.position.copy(plane.position).addScaledVector(U.sunDir.value, 400);
     const g = regions[World.chart], { socks, papis, lampGeo } = g?.group ? g : regions[0], near = !!g?.group;
     for (const c of (near ? g : regions[0]).turning || []) c.rotation.y = U.time.value * c.userData.rate;

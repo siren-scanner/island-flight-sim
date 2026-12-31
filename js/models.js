@@ -53,7 +53,7 @@ const Models = (() => {
       };
       m.customProgramCacheKey = () => [size, joint, rivet, coat, text, cabin].join('|'); return m;
     }
-    const SIZE = { trainer: .62, seaplane: .62, biplane: .42, airliner: 1.35, boat: 1.3, jumbo: 2.9, superjumbo: 3.2, f22: 1.25, sr71: 1.7 }[id], cloth = id === 'biplane';
+    const SIZE = { trainer: .62, seaplane: .62, biplane: .42, airliner: 1.35, boat: 1.3, jumbo: 2.9, superjumbo: 3.2, f22: 1.25, sr71: 1.7, shuttle: 1.6 }[id], cloth = id === 'biplane';
     const paint = skin({ roughness: .34, metalness: .05 }, { size: SIZE, joint: cloth ? .13 : .3, rivet: cloth ? 0 : 1 }), matt = skin({ roughness: .66, metalness: .12 }, { size: SIZE, joint: .2 }), hullMatt = skin({ roughness: .66, metalness: .12 }, { size: SIZE, joint: .2, cabin: true }), hullOf = (coat, text) => skin({ roughness: .3, metalness: .05 }, { size: SIZE, joint: .24, coat, text, cabin: true });
     // Shader pieces for the liveries. A pane is glass between two heights ahead of zMax, split by posts at even angles round the point zc.
     const pane = (y0, y1, zMax, zc, every, post) => `{float a=atan(vO.x,-(vO.z-(${zc.toFixed(2)}))),w=cut(vO.y-(${y0.toFixed(3)}))*cut(${y1.toFixed(3)}-vO.y)*cut(${zMax.toFixed(2)}-vO.z);float pp=abs(fract(a/${every.toFixed(3)}+.5)-.5)*${every.toFixed(3)}*length(vec2(vO.x,vO.z-(${zc.toFixed(2)})));g=max(g,w*cut(pp-${post.toFixed(3)}));}`;
@@ -86,6 +86,7 @@ const Models = (() => {
     const flat = (pts, w, col) => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(...p))); const g = new THREE.ExtrudeGeometry(s, { depth: w - .03, bevelEnabled: true, bevelSize: .025, bevelThickness: .015, bevelSegments: 2 }).translate(0, 0, -w / 2); return merge([[g, col]]); };
     const rod = (a, b, r, m) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 8), m); o.position.copy(A).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); inside.add(o); };
     const slab = (w, h, d, x, y, z, col) => [new THREE.BoxGeometry(w, h, d).translate(x, y, z), col];
+    const box_ = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     const ball = (sx, sy, sz, x, y, z, col) => [new THREE.SphereGeometry(1, 16, 12).scale(sx, sy, sz).translate(x, y, z), col];
     const tyre = (r, w, x, y, z) => [new THREE.CylinderGeometry(r, r, w, 18).rotateZ(Math.PI / 2).translate(x, y, z), DARK];
     // A wing panel between span stations; le and ch give the leading edge and chord at each one, y its height
@@ -406,6 +407,52 @@ const Models = (() => {
         const p = s.ctl.y * .3; inL.rotation.x = inR.rotation.x = -p; move.al.rotation.x = -p + s.ctl.x * .3; move.ar.rotation.x = -p - s.ctl.x * .3; for (const f of move.fin) f.rotation.y = s.ctl.r * .3;
         const ab = Math.min(Math.max((s.rpm - .9) / .08, 0), 1); for (const h of hots) { h.hot.material.color.setRGB(.25 * s.rpm + 1.2 * ab, .07 * s.rpm + .55 * ab, .02 + .3 * ab); h.flame.visible = ab > .01; h.fm.uniforms.a.value = ab * (.9 + Math.random() * .2); h.fm.uniforms.t.value = t; h.flame.scale.z = .6 + ab * .5; }
         legs.forEach((g, i) => { g.visible = s.gear > .03; g.rotation.z = i < 2 ? (i ? -1 : 1) * (1 - s.gear) * 1.5 : 0; g.rotation.x = i === 2 ? (1 - s.gear) * 1.5 : 0; });
+      };
+    };
+    kinds.shuttle = () => {
+      const WHITE = '#eceae4', TILE = '#23262a', GREY = '#8b8d8c', BELL = '#4b4744';
+      // Black heat tiles underneath and round the nose and windows, white blanket on top
+      const coat = over('-.62+.10*smoothstep(-13.,-19.,vO.z)*18.-vO.y', TILE) + over('min(.3-abs(vO.y-1.62),-13.3-vO.z)', TILE) + over('-18.75-vO.z', GREY) + `c*=1.-.35*step(.5,vN0.y)*cut(.05-abs(vO.x))*step(-11.,vO.z)*step(vO.z,8.);c*=1.-.3*step(1.,vO.y)*cut(.04-abs(abs(vO.z+1.5)-9.4));` + pane(1.36, 1.98, -13.7, -13.9, .52, .07);
+      const skins = [add(loft(spread([[-19.5, .1, -.85, -.55], [-19.1, .72, -1.3, -.05], [-18, 1.32, -1.75, .6], [-16.4, 1.95, -2.1, 1.3], [-15, 2.3, -2.25, 2.1], [-13.4, 2.52, -2.35, 2.72], [-11, 2.62, -2.4, 2.86], [10.4, 2.62, -2.4, 2.86], [13.6, 2.5, -2.1, 2.9]], 5).map(q => oval(...q, 2.7, 40)), () => WHITE), hullOf(coat, ['MERIDIAN', -7, .7, 1.05, '#30363c']))];
+      add(merge([[new THREE.CylinderGeometry(2.45, 2.45, .1, 28).rotateX(Math.PI / 2).translate(0, .4, 13.6), TILE]]), matt);
+      // Double delta wing: long narrow roots, then the main wing. White above, black below, grey along the front
+      const y = () => -1.75, le = x => { const a = Math.abs(x); return a < 5.4 ? -9.5 + (a - 2) * 3 : .7 + (a - 5.4) * .98; }, te = x => 10.6 - Math.max(0, Math.abs(x) - 5) * .12, ch = x => te(x) - le(x), col = (i, j) => j > 7 && j < 12 ? GREY : j < 10 ? WHITE : TILE;
+      for (const s of [-1, 1]) skins.push(panel([2, 2.8, 3.6, 4.5, 5.4, 6.5, 8, 9.8, 11.2, 11.8].map(x => x * s), y, le, x => ch(x) - (Math.abs(x) > 11.5 ? .8 : 0), 0, .84, .62, col));
+      const elev = (a, b) => flapPanel(a, b, y, le, ch, .84, .62, (i, j) => j < 10 ? WHITE : TILE);
+      const inL = elev(-6.6, -2.7), inR = elev(2.7, 6.6); move.al = elev(-11.4, -6.7); move.ar = elev(6.7, 11.4);
+      // Fin, with a rudder that splits open as the speed brake
+      add(up(flat([[6.6, 2.6], [8.2, 3.3], [13.3, 10.4], [14.6, 10.5], [12.9, 2.6]], .5, WHITE)));
+      const split = [-1, 1].map(s => { const g = new THREE.Group(), turn = new THREE.Group(); g.position.set(0, 3.4, 13.05); g.rotation.x = .205; body.add(g); g.add(turn); add(up(flat([[0, .1], [0, 7.2], [1.45, 6.9], [1.95, .3]], .2, s < 0 ? WHITE : '#dcdad4')), paint, turn).position.x = s * .12; return turn; });
+      // Pods, main engines and body flap
+      const bell = (x, yy, z, r0, l, tilt) => { const g = new THREE.LatheGeometry([[.32, 0], [.5, .12], [.78, .4], [.94, .75], [1, 1]].map(([a, b]) => new THREE.Vector2(a * r0, b * l)), 24).rotateX(Math.PI / 2 - tilt).translate(x, yy, z); add(merge([[g, BELL]]), std({ vertexColors: true, roughness: .45, metalness: .6 })); };
+      for (const s of [-1, 1]) { add(merge([[new THREE.SphereGeometry(1, 20, 14).scale(1.12, 1.15, 3.7).translate(s * 1.75, 2.75, 11), WHITE]])); bell(s * 1.9, 2.95, 13.9, .55, 1.3, .2); bell(s * 1.4, -.35, 13.4, 1.12, 2.7, .12); }
+      bell(0, 1.75, 13.4, 1.12, 2.7, .2); const flap = new THREE.Group(); flap.position.set(0, -2.1, 13.4); body.add(flap); add(merge([[box_(4.6, .3, 2.3, 0, 0, 1.15), TILE]]), matt, flap);
+      const legs = [[-3.45, 2.6], [3.45, 2.6], [0, -14.5]].map(([x, z]) => { const g = new THREE.Group(); g.position.set(x, -1.8, z); body.add(g); const R0 = x ? .56 : .4, Y0 = R0 - 2.4; stick([0, 0, 0], [0, Y0, 0], .15, '#c9ccca', g); add(merge([-.34, .34].map(q => tyre(R0, .36, q, Y0, 0))), paint, g); return g; });
+      lights([-11.9, -1.7, 8.6], [11.9, -1.7, 8.6], [0, 10.6, 14.2]);
+      cabin({ w: .86, sill: -.33, top: .52, z: 1.12, post: .06, tilt: .28, glass: 1, wall: '#a9ada8' }); move.blunt = true;
+      // Drag parachute, out while slowing down on the runway
+      const chute = new THREE.Group(); chute.position.set(0, 3.1, 14.4); body.add(chute); const can = new THREE.SphereGeometry(5.4, 24, 8, 0, 6.2832, 0, 1.25).rotateX(-Math.PI / 2), hues = [], n = can.attributes.position; for (let i = 0; i < n.count; i++) { const k = C(Math.floor((Math.atan2(n.getY(i), n.getX(i)) + 3.1416) / 1.0472 + .01) % 2 ? '#d8472f' : '#f4f1e8'); hues.push(k.r, k.g, k.b); } can.setAttribute('color', new THREE.Float32BufferAttribute(hues, 3));
+      add(can.rotateY(Math.PI).translate(0, 0, 27), std({ vertexColors: true, roughness: .9 }), chute); for (let i = 0; i < 8; i++) { const a = i * .7854; stick([0, 0, 0], [Math.cos(a) * 5.1, Math.sin(a) * 5.1, 30.6], .03, '#d9d6cc', chute); } let out = 0;
+      // The glow of re-entry: a sheath of hot air on the side that meets the wind, and a wake streaming behind
+      const hot = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 }, wind: { value: new THREE.Vector3(0, 0, 1) } },
+        vertexShader: 'varying vec3 n,p,e;void main(){n=normal;p=position;vec4 m=modelViewMatrix*vec4(position,1.);e=normalize((vec4(-m.xyz,0.)*modelViewMatrix).xyz);gl_Position=projectionMatrix*m;}',
+        fragmentShader: `varying vec3 n,p,e;uniform float a,t;uniform vec3 wind;void main(){float f=max(dot(normalize(n),-wind),0.),rim=1.-abs(dot(normalize(n),normalize(e)));float w=.86+.14*sin(p.z*2.3+t*23.)*sin(p.x*3.1-t*31.);
+          vec3 c=mix(vec3(1.,.24,.05),vec3(1.,.72,.5),pow(f,2.)*a);gl_FragColor=vec4(c*a*w*(pow(f,1.2)*.55+.8*f*pow(rim,2.)),1.);}` });
+      const sheath = new THREE.Group(); body.add(sheath); for (const m of skins) { const q = new THREE.Mesh(m.geometry, hot); q.scale.set(1.035, 1.05, 1.012); q.position.y = -.12; q.castShadow = false; sheath.add(q); }
+      const trail = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader: 'varying vec2 u;uniform float a,t;void main(){float x=abs(u.x-.5)*2.,l=u.y;float s=.7+.3*sin(u.x*40.+sin(l*9.-t*17.)*2.);gl_FragColor=vec4(mix(vec3(1.,.5,.25),vec3(.75,.16,.2),l)*a*s*pow(1.-l,2.)*smoothstep(1.,.25,x)*.34,1.);}' });
+      const wake = new THREE.Group(); body.add(wake); for (const k of [0, 1, 2]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(k ? 9 : 19, 85).translate(0, 42.5, 0).rotateX(Math.PI / 2), trail); m.rotation.z = k * 1.05; wake.add(m); }
+      // From the pilot's seat: the same glow, flickering outside the windows
+      const fogM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader: 'varying vec3 p;uniform float a,t;void main(){vec3 q=normalize(p);float s=.72+.16*sin(q.x*9.+t*13.)+.12*sin(q.y*17.-t*21.+q.x*5.);gl_FragColor=vec4(mix(vec3(1.,.3,.1),vec3(1.,.55,.42),smoothstep(-.5,.1,-q.y))*a*s*(.18+.5*smoothstep(.45,-.35,q.y)),1.);}' });
+      const fog = new THREE.Mesh(new THREE.SphereGeometry(4, 20, 14), fogM); fog.position.set(...Craft.shuttle.eye); inside.add(fog);
+      move.outsideOnly = [sheath, wake];
+      move.pose = (s, dt, t) => {
+        const p = s.ctl.y * .35; inL.rotation.x = inR.rotation.x = -p; move.al.rotation.x = -p + s.ctl.x * .3; move.ar.rotation.x = -p - s.ctl.x * .3; flap.rotation.x = p * .5;
+        const open = Math.max(s.air, s.ground && s.tas > 15 ? 1 : 0); split.forEach((g, i) => { g.rotation.y = (i ? -1 : 1) * -open * .72 + s.ctl.r * .3; });
+        legs.forEach((g, i) => { g.visible = s.gear > .03; g.rotation.x = (1 - s.gear) * 1.5; });
+        out += ((s.ground && s.touch && s.tas > 14 && s.pitch < .07 ? 1 : 0) - out) * Math.min(1, dt * 2.5); chute.visible = out > .02; chute.scale.set(Math.max(out, .01), Math.max(out, .01), Math.max(.2 + out * .8, .01)); chute.rotation.y = Math.sin(t * 2.1) * .03; chute.rotation.x = Math.sin(t * 1.7) * .03;
+        const a = s.crashed ? 0 : s.heat || 0, al = s.alpha || 0, k = a * (.92 + .08 * Math.sin(t * 37)); sheath.visible = wake.visible = fog.visible = a > .01; hot.uniforms.a.value = trail.uniforms.a.value = fogM.uniforms.a.value = k; hot.uniforms.t.value = trail.uniforms.t.value = fogM.uniforms.t.value = t % 100; hot.uniforms.wind.value.set(0, Math.sin(al), Math.cos(al)); wake.rotation.x = -al;
       };
     };
     if (id === 'jumbo') kinds.jumbo(false); else kinds[id]();
